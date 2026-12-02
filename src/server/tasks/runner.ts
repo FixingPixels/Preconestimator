@@ -39,7 +39,7 @@ export async function enqueueDueSchedules(db: Db, config: Config, schedules: Sch
   return count;
 }
 
-async function runOne(task: Task, workerId: string, opts: TickOptions, deadline: Date): Promise<boolean> {
+async function runOne(task: Task, workerId: string, opts: TickOptions, tickDeadline: Date): Promise<boolean> {
   const { db, config, registry } = opts;
   const def = registry.get(task.type);
   if (!def) {
@@ -52,6 +52,10 @@ async function runOne(task: Task, workerId: string, opts: TickOptions, deadline:
     return false;
   }
 
+  // A task with its own limit gets that long, capped below the lease.
+  const deadline = def.timeoutSeconds
+    ? new Date(Date.now() + Math.min(def.timeoutSeconds, opts.leaseSeconds - 10) * 1000)
+    : tickDeadline;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(0, deadline.getTime() - Date.now()));
   const started = Date.now();

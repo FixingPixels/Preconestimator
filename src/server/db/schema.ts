@@ -1,4 +1,5 @@
 import {
+  customType,
   pgTable,
   pgEnum,
   text,
@@ -23,6 +24,11 @@ import {
  * (keyed by their external IDs so syncs are idempotent), plus the detail a
  * sheet handles badly — extracted bid lines, the scope matrix, plugs, history.
  */
+
+/** Raw bytes (Postgres bytea) as a Node Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
 
 const money = (name: string) => numeric(name, { precision: 14, scale: 2 });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -56,6 +62,9 @@ export const jobs = pgTable("jobs", {
   id: serial("id").primaryKey(),
   jobtreadJobId: text("jobtread_job_id").unique(),
   name: text("name").notNull(),
+  /** JobTread job number, e.g. "32". */
+  number: text("number"),
+  address: text("address"),
   /** Short code used in Package and Bid IDs, e.g. BLAN. */
   jobCode: text("job_code").unique(),
   driveFolderId: text("drive_folder_id"),
@@ -212,24 +221,45 @@ export const bidDocuments = pgTable(
   "bid_documents",
   {
     id: serial("id").primaryKey(),
-    bidId: integer("bid_id").references(() => bids.id, { onDelete: "cascade" }),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => packages.id, { onDelete: "cascade" }),
+    /** Set once extraction has identified (or the uploader chose) the vendor. */
+    bidId: integer("bid_id").references(() => bids.id, { onDelete: "set null" }),
+    /** Vendor chosen at upload; overrides what extraction detects. */
+    vendorId: integer("vendor_id").references(() => vendors.id),
     source: text("source", { enum: ["gmail", "upload", "drive"] }).notNull(),
     gmailMessageId: text("gmail_message_id"),
     driveFileId: text("drive_file_id"),
     fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull().default("application/pdf"),
+    sizeBytes: integer("size_bytes"),
     sha256: text("sha256").notNull(),
+    /**
+     * The uploaded file, kept only until extraction succeeds. Drive is the
+     * system of record for bid files; this is a hand-off, not storage.
+     */
+    fileData: bytea("file_data"),
+    uploadedBy: integer("uploaded_by").references(() => users.id),
     quoteNumber: text("quote_number"),
     quoteDate: date("quote_date"),
     validUntil: date("valid_until"),
     statedTotal: money("stated_total"),
     computedTotal: money("computed_total"),
     extractionStatus: extractionStatus("extraction_status").notNull().default("pending"),
-    /** Raw structured output from extraction, kept for audit and re-processing. */
+    /** Structured output from extraction, kept for audit and re-processing. */
     extraction: jsonb("extraction"),
+    /** Problems found in the bid (missing date, totals that don't add up, ...). */
+    warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
+    error: text("error"),
+    extractedAt: timestamp("extracted_at", { withTimezone: true }),
     supersededBy: integer("superseded_by"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("bid_documents_sha_uq").on(t.bidId, t.sha256)],
+  (t) => [
+    uniqueIndex("bid_documents_package_sha_uq").on(t.packageId, t.sha256),
+    index("bid_documents_bid_idx").on(t.bidId),
+  ],
 );
 
 export const bidLineItems = pgTable(
@@ -245,8 +275,12 @@ export const bidLineItems = pgTable(
       .notNull()
       .default("base"),
     lineNo: text("line_no"),
+    /** Work area as the vendor labels it, e.g. "Exterior Walls". */
     label: text("label"),
     description: text("description").notNull(),
+    /** Performance spec, e.g. "R-21" or "U-0.29". */
+    spec: text("spec"),
+    thickness: text("thickness"),
     quantity: numeric("quantity", { precision: 14, scale: 4 }),
     unit: text("unit"),
     unitPrice: money("unit_price"),

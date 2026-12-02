@@ -10,7 +10,8 @@ import { testJobTread } from "../integrations/jobtread";
 import { testGoogleWorkspace } from "../integrations/google";
 import { testClaude } from "../integrations/claude";
 import { errorMessage } from "../log";
-import type { JobSummary, Me, SystemStatus, TestResult } from "@shared/api";
+import type { Me, SystemStatus, TestResult } from "@shared/api";
+import { jobRoutes } from "./jobs";
 
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
 
@@ -21,32 +22,6 @@ export function apiRoutes() {
     const u = c.var.user!;
     const me: Me = { id: u.id, email: u.email, name: u.name, pictureUrl: u.pictureUrl, role: u.role };
     return c.json(me);
-  });
-
-  r.get("/jobs", async (c) => {
-    const result = await c.var.db.execute(sql`
-      SELECT j.id, j.name, j.job_code, j.status, j.last_synced_at,
-             count(DISTINCT p.id)::int AS packages,
-             count(b.id) FILTER (WHERE b.status IN ('sent', 'followed_up'))::int AS bids_out,
-             count(b.id) FILTER (WHERE b.status = 'received')::int AS bids_received,
-             min(p.due_date) FILTER (WHERE p.status = 'out_to_bid' AND p.due_date >= current_date) AS next_due
-        FROM jobs j
-        LEFT JOIN packages p ON p.job_id = j.id
-        LEFT JOIN bids b ON b.package_id = p.id
-       GROUP BY j.id
-       ORDER BY j.status, j.name`);
-    const jobs: JobSummary[] = result.rows.map((row: any) => ({
-      id: row.id,
-      name: row.name,
-      jobCode: row.job_code,
-      status: row.status,
-      packages: row.packages,
-      bidsOut: row.bids_out,
-      bidsReceived: row.bids_received,
-      nextDue: row.next_due ? String(row.next_due).slice(0, 10) : null,
-      lastSyncedAt: iso(row.last_synced_at),
-    }));
-    return c.json(jobs);
   });
 
   r.get("/system", async (c) => {
@@ -138,6 +113,8 @@ export function apiRoutes() {
       return c.json({ ok: false, detail: null, error: message } satisfies TestResult);
     }
   });
+
+  r.route("/", jobRoutes());
 
   return r;
 }

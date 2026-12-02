@@ -21,12 +21,24 @@ The process it automates is the one in the Larkin skills: shadow budget →
   bid lines, scope items and the scope coverage matrix.
 - System page: connection status and tests, cron health, failed-task retry.
 
-## Phase 1: Bid board (read-only)
+## Phase 1: Bid board
 
-- Sync jobs and vendors (Trade, Type, COI expiry, contacts) from JobTread.
+Done (pilot: 46 Second Lane insulation):
+
+- Jobs and vendors (Trade, Type, COI expiry, contacts, sender domains)
+  synced from JobTread every 30 minutes, or on demand.
+- Job page with job code and bid packages (trade, CSI division, budget).
+- Package page: upload a bid PDF; Claude reads it in the background
+  (`bid.extract`) into lines, options, totals, validity, inclusions,
+  exclusions and payment terms. The app matches the vendor, creates or
+  revises the bid (`{Package}-{nn}`), runs its own checks (missing date,
+  lump sum, no quantities, totals that don't add up, license) and drops the
+  file once read. Side-by-side comparison against budget, COI status.
+
+Still to do:
+
 - Link each job to its Drive folder, Bid Tracker and shadow budget.
-- Sync Packages and Bids tabs from the Bid Tracker every 15 minutes.
-- Job page: packages, bidders, statuses, due dates, COI warnings.
+- Sync Packages and Bids tabs with the Bid Tracker.
 
 ## Phase 2: Inbox automation (the missing `bid-inbox-check`)
 
