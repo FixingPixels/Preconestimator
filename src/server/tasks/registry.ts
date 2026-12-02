@@ -14,6 +14,12 @@ export interface TaskContext {
 export interface TaskDefinition {
   type: string;
   description: string;
+  /**
+   * Time this task may run, overriding the tick's remaining budget. For work
+   * that can't be split (one Claude call on a PDF). Must stay under
+   * TASK_LEASE_SECONDS or another run could pick the task up mid-flight.
+   */
+  timeoutSeconds?: number;
   run: (payload: Record<string, unknown>, ctx: TaskContext) => Promise<unknown>;
 }
 

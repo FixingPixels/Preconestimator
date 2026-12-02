@@ -1,7 +1,9 @@
 import { TaskRegistry } from "./registry";
 import { pruneTask, pingTask } from "./handlers/system";
+import { jobtreadSyncTask } from "./handlers/jobtread";
+import { bidExtractTask } from "./handlers/bids";
 
-/** Every task type the cron runner knows how to execute. */
+/** Every task type the task runner knows how to execute. */
 export function buildRegistry(): TaskRegistry {
-  return new TaskRegistry().register(pruneTask).register(pingTask);
+  return new TaskRegistry().register(pruneTask).register(pingTask).register(jobtreadSyncTask).register(bidExtractTask());
 }

@@ -38,10 +38,12 @@ export function scheduleSlotKey(s: Schedule, now: Date, timeZone: string): strin
 }
 
 /**
- * Phase 0 ships housekeeping only. Later phases add, for example:
+ * Later phases add, for example:
  *   { type: "gmail.sync",        everyMinutes: 3,  enabled: c => googleWorkspace }
  *   { type: "tracker.sync",      everyMinutes: 15, enabled: c => googleWorkspace }
  *   { type: "bids.followups",    dailyAt: "07:00" }
- *   { type: "vendors.coiCheck",  dailyAt: "07:00", enabled: c => jobtread }
  */
-export const schedules: Schedule[] = [{ type: "system.prune", dailyAt: "03:00" }];
+export const schedules: Schedule[] = [
+  { type: "system.prune", dailyAt: "03:00" },
+  { type: "jobtread.sync", everyMinutes: 30, enabled: (c) => Boolean(c.JOBTREAD_GRANT_KEY) },
+];
