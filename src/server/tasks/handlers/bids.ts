@@ -3,7 +3,7 @@ import { bidDocuments } from "../../db/schema";
 import type { Config } from "../../config";
 import { applyExtraction, extractionContext } from "../../bids/intake";
 import { claudeExtractor, type Extractor } from "../../integrations/claude-extract";
-import { PermanentTaskError, type TaskDefinition } from "../registry";
+import type { TaskDefinition } from "../registry";
 
 /**
  * Reads an uploaded bid with Claude and records it. One Claude call can't be
@@ -19,7 +19,8 @@ export function bidExtractTask(makeExtractor: (c: Config) => Extractor = claudeE
     async run(payload, { db, config, signal }) {
       const documentId = Number(payload.documentId);
       const [doc] = await db.select().from(bidDocuments).where(eq(bidDocuments.id, documentId));
-      if (!doc) throw new PermanentTaskError(`Bid document ${documentId} not found`);
+      // Deleted from the package page before it was read.
+      if (!doc) return { skipped: "upload was deleted" };
       if (!doc.fileData) return { skipped: "already extracted" };
 
       await db.update(bidDocuments).set({ extractionStatus: "extracting", error: null }).where(eq(bidDocuments.id, documentId));
