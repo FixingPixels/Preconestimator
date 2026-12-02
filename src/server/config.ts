@@ -20,7 +20,10 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   APP_URL: z.string().url().default("http://localhost:5173"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  /** Encrypt the database connection. Implied when the URL has sslmode=require. */
   DATABASE_SSL: bool,
+  /** Optional: the database CA certificate (PEM, base64) to verify the server against. */
+  DATABASE_CA_CERT_BASE64: optional,
 
   // Sign-in
   ALLOWED_EMAIL_DOMAIN: z.string().default("larkinbuilders.com"),

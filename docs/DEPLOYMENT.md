@@ -6,9 +6,16 @@ work goes through the `background_tasks` table and a cron run every minute.
 
 ## 1. Database
 
-Create a PostgreSQL database for the app in Velocity and note its connection
-string. Set it as `DATABASE_URL`. If the connection requires TLS, also set
-`DATABASE_SSL=true`.
+Create a **PostgreSQL** database for the app in Velocity (not Supabase: the
+app needs only plain Postgres, and Velocity's sits next to the app on the
+same account). Turn on backups if offered. Set its connection string as
+`DATABASE_URL`; the app won't start without it.
+
+Encryption: if the string contains `sslmode=require`, the connection is
+encrypted automatically. If Velocity says TLS is required but the string has
+no `sslmode`, set `DATABASE_SSL=true`. To also verify the server's
+certificate, put the provider's CA certificate (base64) in
+`DATABASE_CA_CERT_BASE64`.
 
 Migrations run automatically every time the server starts, before it accepts
 requests. `npm run db:migrate` runs them by hand.
