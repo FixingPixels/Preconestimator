@@ -51,10 +51,30 @@ describe("JobTread vendor mapping", () => {
     });
   });
 
-  it("reads multi-select trades in either shape, and ignores personal mail domains", () => {
-    expect(parseTrades(["Drywall", "Painting"])).toEqual(["Drywall", "Painting"]);
-    expect(parseTrades("Drywall, Painting, Drywall")).toEqual(["Drywall", "Painting"]);
-    expect(parseTrades(undefined)).toEqual([]);
+  it("keeps every selected trade, including names that contain commas", () => {
+    // BPI Construction as JobTread returns it: one "Trade" value per selected option.
+    const bpi: PaveVendor = {
+      id: "22PfcFe67PZE",
+      name: "BPI Construction",
+      archivedAt: null,
+      customFieldValues: {
+        nodes: [
+          { customField: { name: "Email" }, value: "inbox@bpiconstruction.com" },
+          { customField: { name: "Type" }, value: "Subcontractor" },
+          { customField: { name: "Trade" }, value: "Framing, Siding, Walls" },
+          { customField: { name: "Trade" }, value: "Roofing - Asphalt" },
+          { customField: { name: "Trade" }, value: "Roofing - Metal" },
+          { customField: { name: "Trade" }, value: "Siding" },
+          { customField: { name: "COI Expires" }, value: "2027-03-14" },
+        ],
+      },
+      contacts: { nodes: [] },
+    };
+    expect(mapVendor(bpi).trades).toEqual(["Framing, Siding, Walls", "Roofing - Asphalt", "Roofing - Metal", "Siding"]);
+    expect(parseTrades([["Drywall", "Painting"], "Drywall", null])).toEqual(["Drywall", "Painting"]);
+  });
+
+  it("ignores personal mail domains", () => {
     const gmail = mapVendor({
       ...massGreen,
       customFieldValues: { nodes: [{ customField: { name: "Email" }, value: "someone@gmail.com" }] },
@@ -76,7 +96,20 @@ describe.skipIf(!TEST_DATABASE_URL)("syncJobTread", () => {
   beforeEach(async () => ({ db, close } = await freshDb()));
   afterEach(async () => close());
 
-  /** Fake Pave endpoint serving jobs over two pages and one vendor page. */
+  /**
+   * JobTread's worst-case size: a connection's page size times (1 + what each
+   * node nests). The live API accepted 520 and refused 1,040 (413 Request
+   * Entity Too Large); the fake refuses anything above what was seen to pass.
+   */
+  function worstCase(node: unknown): number {
+    if (!node || typeof node !== "object") return 0;
+    const { $: args, ...children } = node as Record<string, unknown>;
+    const nested = Object.values(children).reduce<number>((sum, child) => sum + worstCase(child), 0);
+    const size = (args as { size?: number } | undefined)?.size;
+    return size ? size * (1 + nested) : nested;
+  }
+
+  /** Fake Pave endpoint serving jobs over two pages and vendors one at a time, enforcing JobTread's size limit. */
   function fakePave(vendorList: PaveVendor[]) {
     const jobPages: Record<string, { nodes: unknown[]; nextPage: string | null }> = {
       first: {
@@ -87,8 +120,12 @@ describe.skipIf(!TEST_DATABASE_URL)("syncJobTread", () => {
     };
     return (async (_url: string, init: RequestInit) => {
       const q = JSON.parse(String(init.body)).query.organization;
+      if (worstCase(q) > 520) return new Response("Request Entity Too Large", { status: 413 });
       if (q.jobs) return new Response(JSON.stringify({ organization: { jobs: jobPages[q.jobs.$.page ?? "first"] } }));
-      return new Response(JSON.stringify({ organization: { accounts: { nodes: vendorList, nextPage: null } } }));
+      // One vendor per page, to exercise paging.
+      const i = q.accounts.$.page ? Number(q.accounts.$.page) : 0;
+      const nextPage = i + 1 < vendorList.length ? String(i + 1) : null;
+      return new Response(JSON.stringify({ organization: { accounts: { nodes: vendorList.slice(i, i + 1), nextPage } } }));
     }) as typeof fetch;
   }
 
@@ -116,5 +153,26 @@ describe.skipIf(!TEST_DATABASE_URL)("syncJobTread", () => {
       ["Mass Green Insulation", true],
       ["Quality Insulation", false],
     ]);
+  });
+});
+
+describe("JobTread query size", () => {
+  it("stays under JobTread's limit (the old 100-vendor page was refused with 413)", async () => {
+    let worst = 0;
+    const capture = (async (_url: string, init: RequestInit) => {
+      const org = JSON.parse(String(init.body)).query.organization;
+      const accounts = org.accounts;
+      if (accounts) {
+        const fields = accounts.nodes.customFieldValues.$.size;
+        const contacts = accounts.nodes.contacts.$.size * (1 + accounts.nodes.contacts.nodes.customFieldValues.$.size);
+        worst = Math.max(worst, accounts.$.size * (1 + fields + contacts));
+        return new Response(JSON.stringify({ organization: { accounts: { nodes: [], nextPage: null } } }));
+      }
+      return new Response(JSON.stringify({ organization: { jobs: { nodes: [], nextPage: null } } }));
+    }) as typeof fetch;
+    const noopDb = { insert: () => ({ values: () => ({ onConflictDoUpdate: async () => undefined }) }) } as unknown as Db;
+    await syncJobTread(noopDb, testConfig({ JOBTREAD_GRANT_KEY: "k" }), capture);
+    expect(worst).toBeGreaterThan(0);
+    expect(worst).toBeLessThanOrEqual(520);
   });
 });
