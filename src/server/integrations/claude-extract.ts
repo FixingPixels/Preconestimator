@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { Config } from "../config";
-import { BidExtractionSchema, EXTRACTION_SYSTEM_PROMPT, type BidExtraction } from "../bids/extraction";
+import { BidExtractionWireSchema, EXTRACTION_SYSTEM_PROMPT, fromWire, type BidExtraction } from "../bids/extraction";
 import { PermanentTaskError } from "../tasks/registry";
 
 export interface ExtractInput {
@@ -29,7 +29,7 @@ export function claudeExtractor(c: Config): Extractor {
           // If a safety classifier declines, re-run on Anthropic's recommended fallback model.
           betas: ["server-side-fallback-2026-07-01"],
           fallbacks: "default",
-          output_config: { effort: "high", format: betaZodOutputFormat(BidExtractionSchema) },
+          output_config: { effort: "high", format: betaZodOutputFormat(BidExtractionWireSchema) },
           system: EXTRACTION_SYSTEM_PROMPT,
           messages: [
             {
@@ -62,6 +62,6 @@ export function claudeExtractor(c: Config): Extractor {
     }
     if (response.stop_reason === "max_tokens") throw new Error("Claude's answer was cut off before it finished.");
     if (!response.parsed_output) throw new Error("Claude's answer didn't match the bid format.");
-    return response.parsed_output;
+    return fromWire(response.parsed_output);
   };
 }
