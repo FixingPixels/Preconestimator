@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { eq } from "drizzle-orm";
-import { acceptUpload, applyExtraction, matchVendor, UploadError } from "../src/server/bids/intake";
+import { acceptUpload, applyExtraction, deleteBid, deleteUpload, DeleteError, matchVendor, UploadError } from "../src/server/bids/intake";
 import { bidExtractTask } from "../src/server/tasks/handlers/bids";
 import { TaskRegistry } from "../src/server/tasks/registry";
 import { runTick } from "../src/server/tasks/runner";
-import { bidDocuments, bidLineItems, bids, jobs, packages, vendors } from "../src/server/db/schema";
+import { activityLog, bidDocuments, bidLineItems, bids, jobs, packages, vendors } from "../src/server/db/schema";
 import type { Db } from "../src/server/db/client";
 import type { BidExtraction } from "../src/server/bids/extraction";
 import { freshDb, testConfig, TEST_DATABASE_URL } from "./helpers";
@@ -113,6 +113,61 @@ describe.skipIf(!TEST_DATABASE_URL)("bid intake", () => {
     expect(r.vendorId).toBeNull();
     expect(r.warnings[0]).toMatch(/isn't a vendor in JobTread/);
     expect((await db.select().from(bids))[0].vendorName).toBe("Northeast Foam LLC");
+  });
+
+  it("deletes a bid with its files and lines, leaving no orphaned upload behind", async () => {
+    const a = await acceptUpload(db, { packageId, fileName: "mg.pdf", data: pdf("mg") });
+    const { bidId } = await applyExtraction(db, a.documentId, massGreen);
+    const b = await acceptUpload(db, { packageId, fileName: "mg-rev.pdf", data: pdf("mg2") });
+    await applyExtraction(db, b.documentId, massGreen);
+
+    expect(await deleteBid(db, bidId, null)).toEqual({ bidCode: "SECL-07-01" });
+    expect(await db.select().from(bids)).toHaveLength(0);
+    expect(await db.select().from(bidDocuments)).toHaveLength(0);
+    expect(await db.select().from(bidLineItems)).toHaveLength(0);
+    const [log] = await db.select().from(activityLog).where(eq(activityLog.action, "deleted"));
+    expect(log.detail).toMatchObject({ bidCode: "SECL-07-01", vendorName: "Mass Green Insulation", files: ["mg.pdf", "mg-rev.pdf"] });
+
+    // The same PDF can be uploaded again afterwards.
+    expect((await acceptUpload(db, { packageId, fileName: "mg.pdf", data: pdf("mg") })).duplicate).toBe(false);
+  });
+
+  it("numbers new bids after the highest in use, so a deletion never reuses a live number", async () => {
+    const d1 = await acceptUpload(db, { packageId, fileName: "mg.pdf", data: pdf("mg") });
+    const first = await applyExtraction(db, d1.documentId, massGreen);
+    const d2 = await acceptUpload(db, { packageId, fileName: "q.pdf", data: pdf("q") });
+    await applyExtraction(db, d2.documentId, quality);
+    await deleteBid(db, first.bidId, null);
+
+    const d3 = await acceptUpload(db, { packageId, fileName: "nf.pdf", data: pdf("nf") });
+    await applyExtraction(db, d3.documentId, { ...quality, vendor: { ...quality.vendor, name: "Northeast Foam" } });
+    const codes = (await db.select().from(bids).orderBy(bids.bidCode)).map((b) => b.bidCode);
+    expect(codes).toEqual(["SECL-07-02", "SECL-07-03"]);
+  });
+
+  it("deletes waiting or failed uploads, but not one being read or one that is part of a bid", async () => {
+    const waiting = await acceptUpload(db, { packageId, fileName: "w.pdf", data: pdf("w") });
+    expect(await deleteUpload(db, waiting.documentId, null)).toEqual({ fileName: "w.pdf" });
+
+    const reading = await acceptUpload(db, { packageId, fileName: "r.pdf", data: pdf("r") });
+    await db.update(bidDocuments).set({ extractionStatus: "extracting" }).where(eq(bidDocuments.id, reading.documentId));
+    await expect(deleteUpload(db, reading.documentId, null)).rejects.toThrow(DeleteError);
+
+    const done = await acceptUpload(db, { packageId, fileName: "d.pdf", data: pdf("d") });
+    await applyExtraction(db, done.documentId, massGreen);
+    await expect(deleteUpload(db, done.documentId, null)).rejects.toThrow(/delete the bid instead/);
+  });
+
+  it("skips a queued read whose upload was deleted", async () => {
+    const registry = new TaskRegistry().register(
+      bidExtractTask(() => async () => {
+        throw new Error("should not be called");
+      }),
+    );
+    const d = await acceptUpload(db, { packageId, fileName: "gone.pdf", data: pdf("gone") });
+    await deleteUpload(db, d.documentId, null);
+    const result = await runTick({ db, config: testConfig(), registry, schedules: [], budgetMs: 10_000, leaseSeconds: 300, minRemainingMs: 0 });
+    expect(result).toEqual({ enqueued: 0, ran: 1, failed: 0 });
   });
 
   it("shows a failed read on the document and keeps the file for a retry", async () => {

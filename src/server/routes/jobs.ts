@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { AppEnv } from "../app";
 import { bidDocuments, bidLineItems, bids, jobs, packages, vendors } from "../db/schema";
 import { enqueue } from "../tasks/queue";
-import { acceptUpload, MAX_UPLOAD_BYTES, UploadError } from "../bids/intake";
+import { acceptUpload, deleteBid, deleteUpload, DeleteError, MAX_UPLOAD_BYTES, UploadError } from "../bids/intake";
 import type { BidExtraction } from "../bids/extraction";
 import type {
   BidView,
@@ -292,6 +292,26 @@ export function jobRoutes() {
   );
 
   /** Read a failed upload again (only while its file is still held). */
+  /** Remove a bid (and its files and lines) from the app. Drive and JobTread are not touched. */
+  r.delete("/bids/:id", async (c) => {
+    try {
+      return c.json(await deleteBid(c.var.db, Number(c.req.param("id")), c.var.user!.id));
+    } catch (err) {
+      if (err instanceof DeleteError) return c.json({ error: err.message }, 409);
+      throw err;
+    }
+  });
+
+  /** Remove an upload that never became a bid (waiting or failed). */
+  r.delete("/documents/:id", async (c) => {
+    try {
+      return c.json(await deleteUpload(c.var.db, Number(c.req.param("id")), c.var.user!.id));
+    } catch (err) {
+      if (err instanceof DeleteError) return c.json({ error: err.message }, 409);
+      throw err;
+    }
+  });
+
   r.post("/documents/:id/retry", async (c) => {
     const id = Number(c.req.param("id"));
     const [doc] = await c.var.db

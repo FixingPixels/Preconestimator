@@ -181,8 +181,9 @@ export async function applyExtraction(db: Db, documentId: number, x: BidExtracti
         .set({ ...bidFields, receivedDate: existing.receivedDate ?? today })
         .where(eq(bids.id, existing.id));
     } else {
+      // Next number after the highest in use (not the count: a deleted bid would make the count reuse a live number).
       const [{ n }] = await tx
-        .select({ n: sql<number>`count(*)::int` })
+        .select({ n: sql<number>`coalesce(max(substring(${bids.bidCode} from '-(\\d+)$')::int), 0)` })
         .from(bids)
         .where(eq(bids.packageId, pkg.id));
       const [created] = await tx
@@ -256,4 +257,54 @@ export async function applyExtraction(db: Db, documentId: number, x: BidExtracti
 
     return { bidId, vendorId: vendor?.id ?? null, lines: x.lines.length, warnings };
   });
+}
+
+export class DeleteError extends Error {}
+
+/**
+ * Remove a bid from the app: its documents and lines go with it. Only app data
+ * is deleted; the vendor's PDF in Drive and JobTread records are untouched.
+ */
+export async function deleteBid(db: Db, bidId: number, userId: number | null) {
+  return db.transaction(async (tx) => {
+    const [bid] = await tx.select().from(bids).where(eq(bids.id, bidId));
+    if (!bid) throw new DeleteError("Bid not found.");
+    const docs = await tx.select({ id: bidDocuments.id, status: bidDocuments.extractionStatus, fileName: bidDocuments.fileName }).from(bidDocuments).where(eq(bidDocuments.bidId, bidId));
+    if (docs.some((d) => d.status === "extracting")) throw new DeleteError("A revision of this bid is being read right now. Try again in a minute.");
+
+    // Lines cascade from their documents; documents would otherwise survive as orphans (bid_id set null).
+    await tx.delete(bidDocuments).where(eq(bidDocuments.bidId, bidId));
+    await tx.delete(bids).where(eq(bids.id, bidId));
+    await tx.insert(activityLog).values({
+      userId,
+      entityType: "bid",
+      entityId: String(bidId),
+      action: "deleted",
+      detail: {
+        bidCode: bid.bidCode,
+        packageId: bid.packageId,
+        vendorName: bid.vendorName,
+        bidAmount: bid.bidAmount,
+        files: docs.map((d) => d.fileName),
+      },
+    });
+    return { bidCode: bid.bidCode };
+  });
+}
+
+/** Remove an upload that never became a bid (waiting or failed). */
+export async function deleteUpload(db: Db, documentId: number, userId: number | null) {
+  const [doc] = await db.select().from(bidDocuments).where(eq(bidDocuments.id, documentId));
+  if (!doc) throw new DeleteError("Upload not found.");
+  if (doc.bidId) throw new DeleteError("This file is part of a bid; delete the bid instead.");
+  if (doc.extractionStatus === "extracting") throw new DeleteError("Claude is reading this file right now. Try again in a minute.");
+  await db.delete(bidDocuments).where(eq(bidDocuments.id, documentId));
+  await db.insert(activityLog).values({
+    userId,
+    entityType: "bid_document",
+    entityId: String(documentId),
+    action: "deleted",
+    detail: { fileName: doc.fileName, packageId: doc.packageId, status: doc.extractionStatus },
+  });
+  return { fileName: doc.fileName };
 }

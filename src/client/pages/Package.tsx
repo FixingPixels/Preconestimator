@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { AlertTriangle, ArrowLeft, ChevronDown, FileText, Loader2, Upload } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronDown, FileText, Loader2, Trash2, Upload } from "lucide-react";
 import type { BidView, DocumentView, PackageDetail } from "@shared/api";
 import { api, useApi, formatDate, formatMoney, versusBudget } from "../lib/api";
 import { Badge } from "../components/ui/badge";
@@ -8,6 +8,17 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Label } from "../components/ui/label";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "../components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 
 const selectClass =
@@ -99,7 +110,70 @@ function UploadCard({ pkg, onUploaded }: { pkg: PackageDetail; onUploaded: () =>
   );
 }
 
-function PendingList({ docs, onRetry }: { docs: DocumentView[]; onRetry: (id: number) => void }) {
+/** A destructive action behind a confirmation dialog. */
+function ConfirmDelete({
+  label,
+  title,
+  description,
+  onConfirm,
+  size = "sm",
+}: {
+  label: string;
+  title: string;
+  description: string;
+  onConfirm: () => Promise<void>;
+  size?: "sm" | "default";
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <AlertDialog onOpenChange={() => setError(null)}>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" size={size} className="text-destructive hover:text-destructive">
+          <Trash2 /> {label}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy}
+            className="bg-destructive text-white hover:bg-destructive/90"
+            onClick={async (e) => {
+              // Keep the dialog open until the delete succeeds, so errors can be shown.
+              e.preventDefault();
+              setBusy(true);
+              try {
+                await onConfirm();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Deleting…" : label}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function PendingList({
+  docs,
+  onRetry,
+  onDelete,
+}: {
+  docs: DocumentView[];
+  onRetry: (id: number) => void;
+  onDelete: (id: number) => Promise<void>;
+}) {
   if (!docs.length) return null;
   return (
     <Card>
@@ -122,6 +196,14 @@ function PendingList({ docs, onRetry }: { docs: DocumentView[]; onRetry: (id: nu
               <Button variant="outline" size="sm" onClick={() => onRetry(d.id)}>
                 Try again
               </Button>
+            )}
+            {d.extractionStatus !== "extracting" && (
+              <ConfirmDelete
+                label="Remove"
+                title={`Remove ${d.fileName}?`}
+                description="The upload is removed from this package. Nothing in Drive or JobTread is changed."
+                onConfirm={() => onDelete(d.id)}
+              />
             )}
           </div>
         ))}
@@ -232,7 +314,7 @@ function Comparison({ pkg }: { pkg: PackageDetail }) {
   );
 }
 
-function BidDetail({ bid }: { bid: BidView }) {
+function BidDetail({ bid, onDelete }: { bid: BidView; onDelete: (id: number) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const variants = [...new Set(bid.lines.map((l) => l.variant))];
   const doc = bid.document;
@@ -352,6 +434,15 @@ function BidDetail({ bid }: { bid: BidView }) {
                 </div>
               )}
             </dl>
+
+            <div className="flex justify-end border-t pt-4">
+              <ConfirmDelete
+                label="Delete bid"
+                title={`Delete ${bid.vendorName}'s bid (${bid.bidCode})?`}
+                description="It is removed from this package and the comparison, with its lines and uploaded files. The vendor's PDF in Drive and anything in JobTread are not changed. You can upload it again later."
+                onConfirm={() => onDelete(bid.id)}
+              />
+            </div>
           </CardContent>
         </CollapsibleContent>
       </Collapsible>
@@ -370,6 +461,17 @@ export function PackagePage() {
 
   async function retry(docId: number) {
     await api(`/api/documents/${docId}/retry`, { method: "POST" });
+    await reload();
+  }
+
+  // Errors propagate to the confirmation dialog, which shows them.
+  async function deleteBid(bidId: number) {
+    await api(`/api/bids/${bidId}`, { method: "DELETE" });
+    await reload();
+  }
+
+  async function deleteUpload(docId: number) {
+    await api(`/api/documents/${docId}`, { method: "DELETE" });
     await reload();
   }
 
@@ -395,14 +497,14 @@ export function PackagePage() {
       </div>
 
       <UploadCard pkg={data} onUploaded={reload} />
-      <PendingList docs={data.pending} onRetry={retry} />
+      <PendingList docs={data.pending} onRetry={retry} onDelete={deleteUpload} />
 
       {data.bids.length > 0 && (
         <>
           <Comparison pkg={data} />
           <div className="space-y-3">
             {data.bids.map((b) => (
-              <BidDetail key={b.id} bid={b} />
+              <BidDetail key={b.id} bid={b} onDelete={deleteBid} />
             ))}
           </div>
         </>
