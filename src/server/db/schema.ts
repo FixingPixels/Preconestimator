@@ -275,6 +275,8 @@ export const bidLineItems = pgTable(
       .notNull()
       .default("base"),
     lineNo: text("line_no"),
+    /** Section path on the bid, e.g. "Utilities - Drainage > Drain Pipe". */
+    section: text("section"),
     /** Work area as the vendor labels it, e.g. "Exterior Walls". */
     label: text("label"),
     description: text("description").notNull(),

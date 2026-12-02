@@ -15,7 +15,7 @@ export function bidExtractTask(makeExtractor: (c: Config) => Extractor = claudeE
   return {
     type: "bid.extract",
     description: "Read an uploaded bid PDF with Claude and record its lines, totals and terms",
-    timeoutSeconds: 270,
+    timeoutSeconds: 600,
     async run(payload, { db, config, signal }) {
       const documentId = Number(payload.documentId);
       const [doc] = await db.select().from(bidDocuments).where(eq(bidDocuments.id, documentId));

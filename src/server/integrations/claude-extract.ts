@@ -13,23 +13,31 @@ export interface ExtractInput {
 
 export type Extractor = (input: ExtractInput, signal: AbortSignal) => Promise<BidExtraction>;
 
+/**
+ * Room for long bids: a sitework proposal with ~90 priced lines ran past a
+ * 16k cap (thinking and the answer share it). Large caps need streaming.
+ */
+export const EXTRACTION_MAX_TOKENS = 64_000;
+
 /** Reads a bid PDF with Claude and returns it as BidExtraction. */
-export function claudeExtractor(c: Config): Extractor {
+export function claudeExtractor(c: Config, opts: { fetch?: typeof fetch } = {}): Extractor {
   if (!c.ANTHROPIC_API_KEY) throw new PermanentTaskError("Claude is not configured (ANTHROPIC_API_KEY)");
   // Retries are left to the task queue (with backoff), so a slow answer can't stack SDK retries past the task's limit.
-  const client = new Anthropic({ apiKey: c.ANTHROPIC_API_KEY, maxRetries: 0, timeout: 200_000 });
+  const client = new Anthropic({ apiKey: c.ANTHROPIC_API_KEY, maxRetries: 0, timeout: 540_000, fetch: opts.fetch });
+  // Sent as a plain JSON schema; parsed below only after checking the answer is complete.
+  const { parse, ...format } = betaZodOutputFormat(BidExtractionWireSchema);
 
   return async ({ pdf, fileName, context }, signal) => {
-    let response;
+    let message;
     try {
-      response = await client.beta.messages.parse(
+      const stream = client.beta.messages.stream(
         {
           model: c.CLAUDE_MODEL,
-          max_tokens: 16000,
+          max_tokens: EXTRACTION_MAX_TOKENS,
           // If a safety classifier declines, re-run on Anthropic's recommended fallback model.
           betas: ["server-side-fallback-2026-07-01"],
           fallbacks: "default",
-          output_config: { effort: "high", format: betaZodOutputFormat(BidExtractionWireSchema) },
+          output_config: { effort: "high", format },
           system: EXTRACTION_SYSTEM_PROMPT,
           messages: [
             {
@@ -47,6 +55,7 @@ export function claudeExtractor(c: Config): Extractor {
         },
         { signal },
       );
+      message = await stream.finalMessage();
     } catch (err) {
       // 400-class errors (bad PDF, too large, invalid request) won't succeed on retry.
       if (err instanceof Anthropic.BadRequestError || err instanceof Anthropic.AuthenticationError) {
@@ -55,13 +64,24 @@ export function claudeExtractor(c: Config): Extractor {
       throw err;
     }
 
-    if (response.stop_reason === "refusal") {
+    if (message.stop_reason === "refusal") {
       throw new PermanentTaskError(
-        `Claude declined to read this document (${response.stop_details?.category ?? "no category"}).`,
+        `Claude declined to read this document (${message.stop_details?.category ?? "no category"}).`,
       );
     }
-    if (response.stop_reason === "max_tokens") throw new Error("Claude's answer was cut off before it finished.");
-    if (!response.parsed_output) throw new Error("Claude's answer didn't match the bid format.");
-    return fromWire(response.parsed_output);
+    if (message.stop_reason === "max_tokens") {
+      throw new PermanentTaskError(
+        `This bid is too long to read in one pass (over ${EXTRACTION_MAX_TOKENS.toLocaleString()} tokens of output).`,
+      );
+    }
+    const text = message.content
+      .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    try {
+      return fromWire(parse(text));
+    } catch {
+      throw new Error("Claude's answer didn't match the bid format.");
+    }
   };
 }

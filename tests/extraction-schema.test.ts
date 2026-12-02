@@ -25,8 +25,9 @@ describe("extraction schema sent to Claude", () => {
       jobAddress: "",
       trade: "Insulation",
       lines: [
-        { variant: "", kind: "base", area: "Exterior Walls", description: "R-20 open cell", spec: "R-20", thickness: "5.5 in", material: "", quantity: null, unit: "", unitPrice: null, extendedPrice: null },
+        { variant: "", kind: "base", section: "", area: "Exterior Walls", description: "R-20 open cell", spec: "R-20", thickness: "5.5 in", material: "", quantity: null, unit: "", unitPrice: null, extendedPrice: null },
       ],
+      sections: [],
       totals: { baseTotal: 9291, tax: null, freight: null, grandTotal: null },
       inclusions: ["", "Air sealing"],
       exclusions: [],

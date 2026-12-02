@@ -230,6 +230,7 @@ export function jobRoutes() {
             (l): LineView => ({
               variant: l.variant,
               kind: l.kind,
+              section: l.section,
               area: l.label,
               description: l.description,
               spec: l.spec,
