@@ -51,7 +51,12 @@ const schema = z.object({
   ANTHROPIC_API_KEY: optional,
   CLAUDE_MODEL: z.string().default("claude-opus-5-5"),
 
-  // Background tasks
+  // Background tasks. The web server runs them every minute itself; a cron
+  // job running dist/server/cron.js is optional and safe alongside it.
+  TASK_LOOP: z
+    .string()
+    .optional()
+    .transform((v) => v !== "false" && v !== "0"),
   TICK_BUDGET_SECONDS: z.coerce.number().int().min(5).max(280).default(50),
   TASK_LEASE_SECONDS: z.coerce.number().int().min(30).default(300),
   TIMEZONE: z.string().default("America/New_York"),

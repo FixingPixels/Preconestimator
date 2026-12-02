@@ -117,8 +117,8 @@ export function SystemPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Cron</CardTitle>
-            <CardDescription>Velocity runs the task runner every minute.</CardDescription>
+            <CardTitle className="text-base">Background tasks</CardTitle>
+            <CardDescription>The app works through queued and scheduled tasks every minute.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {cronHealthy ? (
@@ -128,7 +128,9 @@ export function SystemPage() {
             ) : (
               <p className="flex items-center gap-2 text-sm text-amber-700">
                 <AlertTriangle className="size-4" />
-                {age === null ? "Cron has never run. Add the cron job in Velocity." : `No cron run for ${age} minutes.`}
+                {age === null
+                  ? "Background tasks haven't run yet. They start a few seconds after the app starts."
+                  : `No task run for ${age} minutes. Check the app logs.`}
               </p>
             )}
             {data.cron.lastError && <p className="text-xs text-destructive">{data.cron.lastError.split("\n")[0]}</p>}

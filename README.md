@@ -11,7 +11,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the phases and
 ## How it fits together
 
 ```
-React app ──► Hono API ──► Postgres ◄── cron (every minute): task runner
+React app ──► Hono API ──► Postgres ◄── task loop (every minute, in the same process)
                  │                              │
                  └─────── JobTread · Gmail · Drive · Sheets · Claude
 ```
@@ -19,10 +19,11 @@ React app ──► Hono API ──► Postgres ◄── cron (every minute): t
 - **Web**: React + Tailwind (`src/client`), served by the API in production.
 - **API**: Hono on Node (`src/server`). Every `/api` route requires a signed-in
   `@larkinbuilders.com` user.
-- **Background work**: Velocity has cron but no persistent workers. Work is
-  queued in `background_tasks`; `dist/server/cron.js` runs every minute,
-  claims tasks (`FOR UPDATE SKIP LOCKED`), works for up to
-  `TICK_BUDGET_SECONDS`, then exits. Recurring work is declared in
+- **Background work**: Velocity has no worker processes, but it keeps the
+  server running. Work is queued in `background_tasks`; the server runs a tick
+  every minute that claims tasks (`FOR UPDATE SKIP LOCKED`) and works for up
+  to `TICK_BUDGET_SECONDS`. `dist/server/cron.js` runs the same tick from cron
+  as an optional backup. Recurring work is declared in
   `src/server/tasks/schedules.ts`; task handlers are registered in
   `src/server/tasks/index.ts`.
 - **Data**: Drizzle schema in `src/server/db/schema.ts`; migrations in
