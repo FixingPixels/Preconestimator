@@ -1,8 +1,9 @@
 # Deploying to Cloudways Velocity
 
-The app is one Node.js application (API and React front end on one port) plus
-a cron job. Velocity has cron but no long-running workers, so all background
-work goes through the `background_tasks` table and a cron run every minute.
+The app is one Node.js application: API, React front end and background
+tasks in one process. Velocity has no separate worker processes, so
+background work goes through the `background_tasks` table, and the server
+works through it every minute.
 
 ## 1. Database
 
@@ -60,25 +61,29 @@ Set these in Velocity → Environment Variables. `.env.example` lists them all.
 Never set `AUTH_DEV_USER` in production (it is ignored when
 `NODE_ENV=production`, but leave it out anyway).
 
-## 4. Cron
+## 4. Background tasks (no setup needed)
 
-Add one cron job, every minute:
-
-```
-* * * * * . /etc/profile && cd <app directory> && node dist/server/cron.js
-```
-
-- `. /etc/profile` loads the app's environment variables. Cron does not load
-  them by itself.
-- Replace `<app directory>` with the app's path on the Velocity server.
-- Each run stops claiming new work after `TICK_BUDGET_SECONDS` (default 50),
-  well under the 300-second execution limit. Overlapping runs are safe: tasks
-  are claimed with `FOR UPDATE SKIP LOCKED`, and a task whose run is killed is
-  retried once its lease (`TASK_LEASE_SECONDS`, default 300) expires.
+Velocity keeps the server running (SSR), so the server works through the
+`background_tasks` queue itself: a tick every minute, each stopping after
+`TICK_BUDGET_SECONDS` (default 50). Nothing needs configuring.
 
 Check it works: open **System** in the app. "Last run under a minute ago"
 should be green, and **Queue a test task** should show `system.ping` as done
 within a minute.
+
+**Optional cron backup.** A cron job running `dist/server/cron.js` every
+minute does the same work and is safe alongside the in-app loop (tasks are
+claimed with `FOR UPDATE SKIP LOCKED`; a task whose run is killed is retried
+once its lease, `TASK_LEASE_SECONDS`, expires). Cron does not load the app's
+environment variables, so source them first:
+
+```
+. /etc/profile && node dist/server/cron.js
+```
+
+The leading `. ` (dot, space) is the shell's "load this file" command, not a
+`./` path. Velocity's cron screen may only accept a script path; in that case
+skip cron. To run tasks from cron only, set `TASK_LOOP=false`.
 
 ## 5. Domain and Google sign-in
 
