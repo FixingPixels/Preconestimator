@@ -103,6 +103,7 @@ export interface DocumentView {
 export interface LineView {
   variant: string;
   kind: "base" | "alternate" | "addon" | "allowance" | "extra" | "tax" | "freight";
+  section: string | null;
   area: string | null;
   description: string;
   spec: string | null;

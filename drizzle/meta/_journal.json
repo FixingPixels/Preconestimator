@@ -15,6 +15,13 @@
       "when": 1796229472153,
       "tag": "0001_bids_from_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796237238631,
+      "tag": "0002_line_sections",
+      "breakpoints": true
     }
   ]
 }

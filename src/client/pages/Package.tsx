@@ -285,7 +285,17 @@ function BidDetail({ bid }: { bid: BidView }) {
                     <TableBody>
                       {bid.lines
                         .filter((l) => l.variant === v)
-                        .map((l, i) => (
+                        .flatMap((l, i, arr) => [
+                          // A heading row wherever the bid's section changes.
+                          ...(l.section && l.section !== arr[i - 1]?.section
+                            ? [
+                                <TableRow key={`s${i}`} className="bg-muted/50 hover:bg-muted/50">
+                                  <TableCell colSpan={5} className="pl-6 text-xs font-medium text-muted-foreground whitespace-normal">
+                                    {l.section}
+                                  </TableCell>
+                                </TableRow>,
+                              ]
+                            : []),
                           <TableRow key={i}>
                             <TableCell className="pl-6 align-top text-sm whitespace-normal">{l.area ?? "—"}</TableCell>
                             <TableCell className="align-top text-sm whitespace-normal">{l.description}</TableCell>
@@ -295,9 +305,9 @@ function BidDetail({ bid }: { bid: BidView }) {
                             <TableCell className="text-right align-top tabular-nums whitespace-nowrap">
                               {l.quantity !== null ? `${l.quantity.toLocaleString()} ${l.unit ?? ""}` : "—"}
                             </TableCell>
-                            <TableCell className="pr-6 text-right align-top tabular-nums">{formatMoney(l.extendedPrice)}</TableCell>
-                          </TableRow>
-                        ))}
+                            <TableCell className="pr-6 text-right align-top tabular-nums">{formatMoney(l.extendedPrice, true)}</TableCell>
+                          </TableRow>,
+                        ])}
                     </TableBody>
                   </Table>
                 </div>

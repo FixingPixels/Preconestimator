@@ -58,7 +58,7 @@ const schema = z.object({
     .optional()
     .transform((v) => v !== "false" && v !== "0"),
   TICK_BUDGET_SECONDS: z.coerce.number().int().min(5).max(280).default(50),
-  TASK_LEASE_SECONDS: z.coerce.number().int().min(30).default(300),
+  TASK_LEASE_SECONDS: z.coerce.number().int().min(30).default(900),
   TIMEZONE: z.string().default("America/New_York"),
 });
 

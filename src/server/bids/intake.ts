@@ -208,6 +208,7 @@ export async function applyExtraction(db: Db, documentId: number, x: BidExtracti
           bidDocumentId: doc.id,
           variant: l.variant || "Base",
           kind: l.kind,
+          section: l.section,
           label: l.area,
           description: [l.description, l.material && !l.description.includes(l.material) ? `(${l.material})` : ""]
             .filter(Boolean)

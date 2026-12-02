@@ -5,7 +5,7 @@ import { z } from "zod";
  *
  * - The wire schema Claude fills in. Structured outputs allow at most 16
  *   nullable ("union") fields per schema, so text the bid doesn't state comes
- *   back as "" and only amounts are nullable (7 unions).
+ *   back as "" and only amounts are nullable (8 unions).
  * - BidExtraction, what the rest of the app uses: anything not stated is null.
  *
  * Kept trade-neutral; trade specifics (R-values, U-factors) go in `spec`. The
@@ -27,8 +27,11 @@ export const WireLineSchema = z.object({
     .describe(
       "base: part of the base bid. alternate: replaces base scope. addon: optional item added to the base. allowance: a priced allowance. extra: priced item outside the requested scope. tax/freight: charges.",
     ),
+  section: text(
+    'The bid section this line sits under, outermost first, joined with " > ", e.g. "Utilities - Drainage > Drainage - Materials > Drain Pipe"',
+  ),
   area: text('Work area / location as labelled, e.g. "Exterior Walls", "Roof Area"'),
-  description: z.string().describe("Item description, verbatim where practical"),
+  description: z.string().describe("Item description, short and verbatim"),
   spec: text('Performance value as stated, e.g. "R-21", "R-49.2", "U-0.29"'),
   thickness: text('Thickness or depth as stated, e.g. "5.5 in"'),
   material: text('Product or material, e.g. "Open cell spray foam", "Faced fiberglass batt"'),
@@ -56,6 +59,9 @@ export const BidExtractionWireSchema = z.object({
   jobAddress: text("Job site address"),
   trade: text("Trade"),
   lines: z.array(WireLineSchema),
+  sections: z
+    .array(z.object({ name: z.string(), total: amount("Section subtotal as stated") }))
+    .describe('Top-level pricing sections with their stated subtotals, e.g. "Demolition" 70000. Empty if the bid has none'),
   totals: z.object({
     baseTotal: amount("Base bid total as stated, before optional items"),
     tax: amount("Tax"),
@@ -77,6 +83,7 @@ export type BidExtractionWire = z.infer<typeof BidExtractionWireSchema>;
 export interface BidLine {
   variant: string;
   kind: (typeof KINDS)[number];
+  section: string | null;
   area: string | null;
   description: string;
   spec: string | null;
@@ -95,6 +102,7 @@ export interface BidExtraction {
   jobAddress: string | null;
   trade: string | null;
   lines: BidLine[];
+  sections: Array<{ name: string; total: number | null }>;
   totals: { baseTotal: number | null; tax: number | null; freight: number | null; grandTotal: number | null };
   inclusions: string[];
   exclusions: string[];
@@ -126,6 +134,7 @@ export function fromWire(w: BidExtractionWire): BidExtraction {
     lines: w.lines.map((l) => ({
       variant: orNull(l.variant) ?? "Base",
       kind: l.kind,
+      section: orNull(l.section),
       area: orNull(l.area),
       description: l.description.trim(),
       spec: orNull(l.spec),
@@ -136,6 +145,7 @@ export function fromWire(w: BidExtractionWire): BidExtraction {
       unitPrice: l.unitPrice,
       extendedPrice: l.extendedPrice,
     })),
+    sections: w.sections.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), total: x.total })),
     totals: { ...w.totals },
     inclusions: w.inclusions.map((x) => x.trim()).filter(Boolean),
     exclusions: w.exclusions.map((x) => x.trim()).filter(Boolean),
@@ -149,6 +159,8 @@ export const EXTRACTION_SYSTEM_PROMPT = `You read subcontractor and supplier bid
 Record what the document says. Do not estimate, infer or fill in prices, quantities, dates or specs the bid does not state: leave text fields as "" and amounts as null. A bid priced as a single lump sum has lines with null prices and the total in totals.
 
 Every scope item the bid lists is a line, priced or not, in the order it appears. Options the customer can add or swap are lines too, with kind "addon" or "alternate" and the option's name as variant; put the option's price on its line.
+
+When pricing is grouped under headings with subtotals, the headings are not lines: give each line its section path, and list the top-level sections with their subtotals in sections. When a bid describes the scope in prose and then prices it in a table, the priced rows are the lines (one per row); don't repeat the prose as extra lines. Keep descriptions short and verbatim.
 
 The customer (Larkin Builders or a related Larkin entity) is never the vendor. Boilerplate terms and conditions are not scope; read them only for exclusions, validity and payment terms.`;
 
@@ -168,6 +180,15 @@ export function reviewExtraction(x: BidExtraction): { computedTotal: number | nu
     );
   if (x.lines.some((l) => l.kind === "base") && x.lines.every((l) => l.quantity === null))
     warnings.push("No quantities on the bid, so unit costs can't be compared.");
+  const stated = x.totals.baseTotal ?? x.totals.grandTotal;
+  const subtotals = x.sections.filter((sec) => sec.total !== null);
+  if (subtotals.length && stated !== null) {
+    const sum = Math.round(subtotals.reduce((n, sec) => n + sec.total!, 0) * 100) / 100;
+    if (Math.abs(sum - stated) > 1)
+      warnings.push(
+        `Section subtotals add up to $${sum.toLocaleString("en-US")}, but the stated total is $${stated.toLocaleString("en-US")}.`,
+      );
+  }
   if (x.vendor.licenseNumber && /none/i.test(x.vendor.licenseNumber))
     warnings.push(`License number: "${x.vendor.licenseNumber}".`);
 
