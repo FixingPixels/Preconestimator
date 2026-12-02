@@ -1,0 +1,116 @@
+# Deploying to Cloudways Velocity
+
+The app is one Node.js application (API and React front end on one port) plus
+a cron job. Velocity has cron but no long-running workers, so all background
+work goes through the `background_tasks` table and a cron run every minute.
+
+## 1. Database
+
+Create a PostgreSQL database for the app in Velocity and note its connection
+string. Set it as `DATABASE_URL`. If the connection requires TLS, also set
+`DATABASE_SSL=true`.
+
+Migrations run automatically on every start (`npm start` runs
+`dist/server/migrate.js` before the server).
+
+## 2. Application
+
+| Setting | Value |
+|---|---|
+| Repository | `FixingPixels/Preconestimator` (branch to deploy) |
+| Node version | 22 or 24 LTS |
+| Build command | `npm ci --include=dev && npm run build` |
+| Start command | `npm start` |
+| Health check | `GET /api/health` returns `{"ok":true}` |
+
+`--include=dev` matters: the build tools (Vite, tsup) are dev dependencies,
+and `npm ci` skips them if the build environment sets `NODE_ENV=production`.
+
+The server listens on `PORT` (default 3000). If Velocity assigns a port, it
+passes it in `PORT`.
+
+## 3. Environment variables
+
+Set these in Velocity → Environment Variables. `.env.example` lists them all.
+
+| Variable | Required | Notes |
+|---|---|---|
+| `NODE_ENV` | yes | `production` |
+| `APP_URL` | yes | `https://bids.larkinbuilders.com` |
+| `DATABASE_URL` | yes | from step 1 |
+| `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` | yes | step 5 |
+| `GOOGLE_SERVICE_ACCOUNT_JSON_BASE64`, `GOOGLE_IMPERSONATE_USER` | Phase 2 | step 6 |
+| `JOBTREAD_GRANT_KEY` | Phase 1 | JobTread → Settings → API |
+| `ANTHROPIC_API_KEY` | Phase 3 | console.anthropic.com |
+
+Never set `AUTH_DEV_USER` in production (it is ignored when
+`NODE_ENV=production`, but leave it out anyway).
+
+## 4. Cron
+
+Add one cron job, every minute:
+
+```
+* * * * * . /etc/profile && cd <app directory> && node dist/server/cron.js
+```
+
+- `. /etc/profile` loads the app's environment variables. Cron does not load
+  them by itself.
+- Replace `<app directory>` with the app's path on the Velocity server.
+- Each run stops claiming new work after `TICK_BUDGET_SECONDS` (default 50),
+  well under the 300-second execution limit. Overlapping runs are safe: tasks
+  are claimed with `FOR UPDATE SKIP LOCKED`, and a task whose run is killed is
+  retried once its lease (`TASK_LEASE_SECONDS`, default 300) expires.
+
+Check it works: open **System** in the app. "Last run under a minute ago"
+should be green, and **Queue a test task** should show `system.ping` as done
+within a minute.
+
+## 5. Domain and Google sign-in
+
+1. In Velocity, add the domain `bids.larkinbuilders.com` and follow its DNS
+   instructions (a CNAME at your DNS host), then enable SSL.
+2. In Google Cloud Console (a project owned by the Larkin Workspace):
+   - OAuth consent screen: user type **Internal**, so only Larkin accounts
+     can sign in at all.
+   - Credentials → OAuth client ID → Web application. Authorized redirect URI:
+     `https://bids.larkinbuilders.com/auth/callback`. For local testing, add
+     `http://localhost:5173/auth/callback`.
+3. Put the client ID and secret into `GOOGLE_OAUTH_CLIENT_ID` and
+   `GOOGLE_OAUTH_CLIENT_SECRET`.
+
+The app also checks the account on every sign-in: the address must be a
+verified `@larkinbuilders.com` Workspace account.
+
+## 6. Gmail, Drive and Sheets (Phase 2)
+
+These run from cron with nobody signed in, so they use a service account with
+domain-wide delegation acting as one user (`GOOGLE_IMPERSONATE_USER`).
+
+1. Same Google Cloud project: enable the Gmail, Drive and Sheets APIs.
+2. Create a service account and a JSON key. Encode it:
+   `base64 -w0 key.json`. Put the result in
+   `GOOGLE_SERVICE_ACCOUNT_JSON_BASE64`, then delete the local key file.
+3. Google Workspace Admin → Security → Access and data control → API controls
+   → Domain-wide delegation → Add new: the service account's client ID, with
+   scopes
+   `https://www.googleapis.com/auth/gmail.modify,https://www.googleapis.com/auth/drive,https://www.googleapis.com/auth/spreadsheets`.
+4. Set `GOOGLE_IMPERSONATE_USER` to the mailbox bids arrive in
+   (chris@larkinbuilders.com).
+5. System page → Gmail, Drive & Sheets → **Test**.
+
+## Local development
+
+```bash
+cp .env.example .env    # then set DATABASE_URL
+npm install
+npm run db:migrate
+npm run dev             # API on :3000, web on http://localhost:5173
+npm run cron:dev        # one cron run, by hand
+```
+
+Tests need a disposable Postgres database:
+
+```bash
+TEST_DATABASE_URL=postgres://postgres@localhost:5432/larkin_bids_test npm test
+```
