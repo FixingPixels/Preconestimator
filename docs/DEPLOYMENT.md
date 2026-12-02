@@ -10,17 +10,20 @@ Create a PostgreSQL database for the app in Velocity and note its connection
 string. Set it as `DATABASE_URL`. If the connection requires TLS, also set
 `DATABASE_SSL=true`.
 
-Migrations run automatically on every start (`npm start` runs
-`dist/server/migrate.js` before the server).
+Migrations run automatically every time the server starts, before it accepts
+requests. `npm run db:migrate` runs them by hand.
 
 ## 2. Application
 
 | Setting | Value |
 |---|---|
-| Repository | `FixingPixels/Preconestimator` (branch to deploy) |
+| Repository | `FixingPixels/Preconestimator`, branch `main` |
+| Framework preset | **Other**, then **SSR** (not Vite CSR: that publishes static files with no server) |
+| Package manager | npm |
 | Node version | 22 or 24 LTS |
-| Build command | `npm ci --include=dev && npm run build` |
-| Start command | `npm start` |
+| Install command | `npm ci --include=dev` |
+| Build command | `npm run build` |
+| Start command / entry file | `npm start`, or entry file `dist/server/index.js` |
 | Health check | `GET /api/health` returns `{"ok":true}` |
 
 `--include=dev` matters: the build tools (Vite, tsup) are dev dependencies,
