@@ -14,7 +14,7 @@ export function testConfig(overrides: Record<string, string> = {}): Config {
 }
 
 export async function freshDb(): Promise<{ db: Db; close: () => Promise<void> }> {
-  const pool = createPool(TEST_DATABASE_URL!, false, 10);
+  const pool = createPool(TEST_DATABASE_URL!, {}, 10);
   const db = createDb(pool);
   await db.execute(sql`DROP SCHEMA IF EXISTS public CASCADE`);
   await db.execute(sql`DROP SCHEMA IF EXISTS drizzle CASCADE`);

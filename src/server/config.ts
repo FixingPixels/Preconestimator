@@ -19,8 +19,18 @@ const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
   APP_URL: z.string().url().default("http://localhost:5173"),
-  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  /**
+   * Postgres connection string. Optional when the standard PG* variables are
+   * set instead (Velocity sets PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE
+   * for its managed database); node-postgres reads those itself.
+   */
+  DATABASE_URL: optional,
+  PGHOST: optional,
+  PGDATABASE: optional,
+  /** Encrypt the database connection. Implied when the URL has sslmode=require. */
   DATABASE_SSL: bool,
+  /** Optional: the database CA certificate (PEM, base64) to verify the server against. */
+  DATABASE_CA_CERT_BASE64: optional,
 
   // Sign-in
   ALLOWED_EMAIL_DOMAIN: z.string().default("larkinbuilders.com"),
@@ -47,12 +57,17 @@ const schema = z.object({
   TIMEZONE: z.string().default("America/New_York"),
 });
 
+const refined = schema.refine((c) => c.DATABASE_URL || (c.PGHOST && c.PGDATABASE), {
+  path: ["DATABASE_URL"],
+  message: "Set DATABASE_URL, or PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE",
+});
+
 export type Config = z.infer<typeof schema>;
 
 let cached: Config | undefined;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = schema.safeParse(env);
+  const parsed = refined.safeParse(env);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid configuration:\n${issues}`);
