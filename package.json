@@ -8,7 +8,7 @@
     "dev:api": "tsx watch --env-file-if-exists=.env src/server/index.ts",
     "dev:web": "vite",
     "build": "vite build && tsup",
-    "start": "node dist/server/migrate.js && node dist/server/index.js",
+    "start": "node dist/server/index.js",
     "cron": "node dist/server/cron.js",
     "cron:dev": "tsx --env-file-if-exists=.env src/server/cron.ts",
     "db:generate": "drizzle-kit generate",

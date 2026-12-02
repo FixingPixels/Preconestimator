@@ -1,7 +1,6 @@
-import path from "node:path";
 import { sql } from "drizzle-orm";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDb, createPool, type Db } from "../src/server/db/client";
+import { runMigrations } from "../src/server/db/migrations";
 import { loadConfig, type Config } from "../src/server/config";
 
 /**
@@ -20,6 +19,6 @@ export async function freshDb(): Promise<{ db: Db; close: () => Promise<void> }>
   await db.execute(sql`DROP SCHEMA IF EXISTS public CASCADE`);
   await db.execute(sql`DROP SCHEMA IF EXISTS drizzle CASCADE`);
   await db.execute(sql`CREATE SCHEMA public`);
-  await migrate(db, { migrationsFolder: path.resolve(__dirname, "../drizzle") });
+  await runMigrations(db);
   return { db, close: () => pool.end() };
 }
