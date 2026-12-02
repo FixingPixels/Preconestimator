@@ -1,72 +1,41 @@
-# Precon Analyzer
+# Larkin Bids
 
-A tool for General Contractor estimators to compare subcontractor bids faster and smarter during preconstruction.
+Bid leveling for Larkin Builders, hosted at `bids.larkinbuilders.com` on
+Cloudways Velocity. It automates the bidding process Larkin already runs in
+Google Drive, Gmail, the Bid Tracker sheet and JobTread: bid intake, filing,
+extraction, scope leveling, budget comparison and award.
 
-## The Problem
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the phases and
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) to deploy.
 
-Bid leveling is one of the most time-consuming parts of preconstruction. Estimators receive bids from multiple subcontractors, each formatted differently, with missing line items, incomplete pricing, and inconsistent scope coverage. Manually reviewing these side by side — spotting the gaps, flagging outliers, and making a defensible recommendation — can take hours.
+## How it fits together
 
-## What It Does
+```
+React app ──► Hono API ──► Postgres ◄── cron (every minute): task runner
+                 │                              │
+                 └─────── JobTread · Gmail · Drive · Sheets · Claude
+```
 
-Precon Analyzer lets estimators load multiple subcontractor bids and get an instant, structured comparison. The app:
+- **Web**: React + Tailwind (`src/client`), served by the API in production.
+- **API**: Hono on Node (`src/server`). Every `/api` route requires a signed-in
+  `@larkinbuilders.com` user.
+- **Background work**: Velocity has cron but no persistent workers. Work is
+  queued in `background_tasks`; `dist/server/cron.js` runs every minute,
+  claims tasks (`FOR UPDATE SKIP LOCKED`), works for up to
+  `TICK_BUDGET_SECONDS`, then exits. Recurring work is declared in
+  `src/server/tasks/schedules.ts`; task handlers are registered in
+  `src/server/tasks/index.ts`.
+- **Data**: Drizzle schema in `src/server/db/schema.ts`; migrations in
+  `drizzle/` (`npm run db:generate` after schema changes).
 
-- Displays all bids side by side in a line-item comparison table, highlighting the lowest price per line and flagging missing or incomplete items
-- Runs an AI analysis via Claude that evaluates price outliers, bid completeness, change order risk, and market alignment
-- Surfaces a ranked recommendation with a confidence score and reasoning
-- Shows per-contractor risk profiles including estimated change order probability and notes
-- Falls back gracefully to curated demo data if the backend is unavailable
+## Commands
 
-The tool is built around three layout variants that explore different ways to present the same bid data — useful for evaluating which UX approach works best for estimators in practice.
-
-## How It Works
-
-1. Bid data is loaded (currently from mock data representing a real commercial project scenario with three contractors)
-2. On load, the frontend calls a Supabase Edge Function that sends the bid data to the Claude API
-3. Claude analyzes the bids as a construction expert and returns structured JSON covering price analysis, completeness issues, risk assessment, and actionable recommendations
-4. The UI maps Claude's response into the appropriate sections and displays it alongside the raw bid comparison
-
-If the Edge Function is unreachable or times out, the app falls back to a pre-built set of AI insights so the comparison view is always usable.
-
-## Tech Stack
-
-| Layer | Technology |
+| Command | What it does |
 |---|---|
-| Frontend | React 18, TypeScript, Vite |
-| Routing | React Router v7 |
-| UI Components | shadcn/ui (Radix UI primitives + Tailwind CSS) |
-| Icons | Lucide React |
-| Charts | Recharts |
-| Backend | Supabase Edge Functions (Deno + Hono) |
-| AI | Claude API (Anthropic) |
-| Persistence | Supabase KV store |
-| Styling | Tailwind CSS v4 |
-
-## Running Locally
-
-Install dependencies:
-
-```bash
-npm i
-```
-
-Start the development server:
-
-```bash
-npm run dev
-```
-
-The app runs on `http://localhost:5173` by default. It will work with demo data out of the box. To enable live AI analysis, deploy the Supabase Edge Function and set the `CLAUDE_API_KEY` environment variable in your Supabase project settings.
-
-## Project Structure
-
-```
-src/
-  app/
-    data/         # Mock bid data and fallback AI insights
-    pages/        # Three layout variants (Variant1, Variant2, Variant3)
-    services/     # Claude API integration
-    components/   # Shared UI components
-supabase/
-  functions/
-    server/       # Edge Function: bid analysis endpoint + KV store
-```
+| `npm run dev` | API on :3000 and Vite on :5173 (proxying `/api` and `/auth`) |
+| `npm run cron:dev` | One cron run against your local database |
+| `npm run build` | Builds `dist/client` and `dist/server` |
+| `npm start` | Migrates, then serves the built app |
+| `npm run typecheck` | Type-checks client and server |
+| `npm test` | Unit tests; database tests need `TEST_DATABASE_URL` |
+| `npm run db:generate` | New migration from schema changes |
