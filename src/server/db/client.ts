@@ -24,20 +24,26 @@ export interface SslOptions {
  * private CAs. So SSL parameters are stripped from the URL and set explicitly:
  * encrypted, verified only when the provider's CA certificate is supplied.
  */
-export function poolConfig(url: string, opts: SslOptions = {}): pg.PoolConfig {
+export function poolConfig(url: string | undefined, opts: SslOptions = {}): pg.PoolConfig {
+  if (!url) {
+    // No URL: node-postgres reads PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE.
+    const useSsl = opts.ssl || Boolean(opts.caCert);
+    return { ssl: useSsl ? sslSettings(opts.caCert) : undefined };
+  }
   const parsed = new URL(url);
   const mode = parsed.searchParams.get("sslmode");
   const urlWantsSsl = mode !== null && mode !== "disable" && mode !== "allow";
   for (const p of SSL_PARAMS) parsed.searchParams.delete(p);
 
   const useSsl = opts.ssl || urlWantsSsl || Boolean(opts.caCert);
-  return {
-    connectionString: parsed.toString(),
-    ssl: useSsl ? (opts.caCert ? { ca: opts.caCert, rejectUnauthorized: true } : { rejectUnauthorized: false }) : undefined,
-  };
+  return { connectionString: parsed.toString(), ssl: useSsl ? sslSettings(opts.caCert) : undefined };
 }
 
-export function createPool(url: string, opts: SslOptions = {}, max = 5): pg.Pool {
+function sslSettings(caCert: string | undefined): pg.PoolConfig["ssl"] {
+  return caCert ? { ca: caCert, rejectUnauthorized: true } : { rejectUnauthorized: false };
+}
+
+export function createPool(url: string | undefined, opts: SslOptions = {}, max = 5): pg.Pool {
   return new pg.Pool({ ...poolConfig(url, opts), max });
 }
 
