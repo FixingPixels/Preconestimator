@@ -10,7 +10,16 @@ import { paveQuery } from "./jobtread";
  * columns are overwritten (a job's code, set in the app, is kept).
  */
 
-const PAGE_SIZE = 100;
+/**
+ * JobTread refuses a query whose worst case is too large (HTTP 413), counting
+ * page size × (1 + everything each node nests) before running it. Measured
+ * against the live API: 520 is accepted, 1,040 is refused. Jobs nest nothing;
+ * vendors carry custom fields and contacts, so they come 10 at a time:
+ * 10 × (1 + 20 fields + 5 contacts × (1 + 5 fields)) = 510, a shape the live
+ * API accepted.
+ */
+const JOB_PAGE_SIZE = 100;
+const VENDOR_PAGE_SIZE = 10;
 /** Personal mail providers: never used to recognise a vendor by sender domain. */
 const FREE_MAIL = new Set([
   "gmail.com",
@@ -53,6 +62,7 @@ type Fetch = typeof fetch;
 async function fetchAll<T>(
   c: Config,
   connection: "jobs" | "accounts",
+  pageSize: number,
   args: Record<string, unknown>,
   nodes: Record<string, unknown>,
   fetchImpl: Fetch,
@@ -66,7 +76,7 @@ async function fetchAll<T>(
         organization: {
           $: { id: c.JOBTREAD_ORG_ID },
           [connection]: {
-            $: { ...args, size: PAGE_SIZE, ...(page ? { page } : {}) },
+            $: { ...args, size: pageSize, ...(page ? { page } : {}) },
             nodes,
             nextPage: {},
           },
@@ -81,14 +91,24 @@ async function fetchAll<T>(
   return out;
 }
 
-const fieldMap = (values: CustomFieldValue[]) => new Map(values.map((v) => [v.customField.name, v.value]));
+/**
+ * Custom field values by field name. A multi-select field (Trade) comes back
+ * as one value per selected option, so every name maps to a list.
+ */
+function fieldMap(values: CustomFieldValue[]) {
+  const map = new Map<string, unknown[]>();
+  for (const v of values) map.set(v.customField.name, [...(map.get(v.customField.name) ?? []), v.value]);
+  return { get: (name: string) => map.get(name)?.[0], all: (name: string) => map.get(name) ?? [] };
+}
 
 const asString = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
-/** Trade is a multi-select: JobTread may return an array or a comma-separated string. */
-export function parseTrades(v: unknown): string[] {
-  const list = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [];
-  return [...new Set(list.map((t) => String(t).trim()).filter(Boolean))];
+/**
+ * Trade options as selected. Option names can contain commas ("Framing,
+ * Siding, Walls"), so values are never split, only flattened and de-duplicated.
+ */
+export function parseTrades(values: unknown[]): string[] {
+  return [...new Set(values.flat().map((t) => String(t ?? "").trim()).filter(Boolean))];
 }
 
 /** "Gauthier Insulation, Inc." → "Gauthier Insulation" */
@@ -118,7 +138,7 @@ export function mapVendor(v: PaveVendor) {
     name: v.name,
     shortName: shortVendorName(v.name),
     type: asString(fields.get("Type")),
-    trades: parseTrades(fields.get("Trade")),
+    trades: parseTrades(fields.all("Trade")),
     contactName: primary?.name ?? null,
     email: contactEmail ?? accountEmail,
     phone: asString(fields.get("Phone")) ?? (primary ? asString(primary.fields.get("Mobile")) : null),
@@ -138,21 +158,22 @@ export function mapJob(j: PaveJob) {
   };
 }
 
-const customFields = { $: { size: 25 }, nodes: { value: {}, customField: { name: {} } } };
+const fieldsQuery = (size: number) => ({ $: { size }, nodes: { value: {}, customField: { name: {} } } });
 
 export async function syncJobTread(db: Db, c: Config, fetchImpl: Fetch = fetch) {
   const [jtJobs, jtVendors] = await Promise.all([
-    fetchAll<PaveJob>(c, "jobs", {}, { id: {}, name: {}, number: {}, closedOn: {}, location: { address: {} } }, fetchImpl),
+    fetchAll<PaveJob>(c, "jobs", JOB_PAGE_SIZE, {}, { id: {}, name: {}, number: {}, closedOn: {}, location: { address: {} } }, fetchImpl),
     fetchAll<PaveVendor>(
       c,
       "accounts",
+      VENDOR_PAGE_SIZE,
       { where: ["type", "vendor"] },
       {
         id: {},
         name: {},
         archivedAt: {},
-        customFieldValues: customFields,
-        contacts: { $: { size: 10 }, nodes: { name: {}, customFieldValues: customFields } },
+        customFieldValues: fieldsQuery(20),
+        contacts: { $: { size: 5 }, nodes: { name: {}, customFieldValues: fieldsQuery(5) } },
       },
       fetchImpl,
     ),

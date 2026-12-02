@@ -67,7 +67,9 @@ function NewPackageForm({ job, onCreated }: { job: JobDetail; onCreated: (id: nu
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (trade && TRADE_DIVISIONS[trade]) setDivision(TRADE_DIVISIONS[trade]);
+    // Exact trade first, then by its first word ("Roofing - Asphalt" → Roofing).
+    const key = TRADE_DIVISIONS[trade] ? trade : Object.keys(TRADE_DIVISIONS).find((k) => trade.startsWith(k));
+    if (key) setDivision(TRADE_DIVISIONS[key]);
   }, [trade]);
 
   async function create(e: React.FormEvent) {
