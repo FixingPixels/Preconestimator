@@ -46,4 +46,5 @@ export function scheduleSlotKey(s: Schedule, now: Date, timeZone: string): strin
 export const schedules: Schedule[] = [
   { type: "system.prune", dailyAt: "03:00" },
   { type: "jobtread.sync", everyMinutes: 30, enabled: (c) => Boolean(c.JOBTREAD_GRANT_KEY) },
+  { type: "jobtread.syncBudgets", everyMinutes: 180, enabled: (c) => Boolean(c.JOBTREAD_GRANT_KEY) },
 ];

@@ -75,6 +75,8 @@ export const jobs = pgTable("jobs", {
   shadowBudgetSheetId: text("shadow_budget_sheet_id"),
   status: text("status", { enum: ["active", "closed"] }).notNull().default("active"),
   lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+  /** When this job's budget lines were last pulled from JobTread. */
+  budgetSyncedAt: timestamp("budget_synced_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -107,11 +109,18 @@ export const budgetLines = pgTable(
     jobId: integer("job_id")
       .notNull()
       .references(() => jobs.id, { onDelete: "cascade" }),
-    /** Shadow budget Line ID, e.g. BLAN-001. */
-    lineCode: text("line_code").notNull(),
+    /** Shadow budget Line ID, e.g. BLAN-001 (lines from the shadow budget only). */
+    lineCode: text("line_code"),
     drawLine: text("draw_line"),
+    /** Two-digit CSI division when the line or its group names one, e.g. "31". */
     csiDivision: text("csi_division"),
     lineName: text("line_name").notNull(),
+    description: text("description"),
+    /** JobTread cost group path, e.g. "Trade Work" or "04 Masonry > Chimney". */
+    costGroup: text("cost_group"),
+    /** JobTread cost code number and name, e.g. "3-4700" / "INSULATION". */
+    costCode: text("cost_code"),
+    costCodeName: text("cost_code_name"),
     trade: text("trade"),
     costType: text("cost_type"),
     budgetPrice: money("budget_price"),
@@ -119,9 +128,16 @@ export const budgetLines = pgTable(
     awardedVendor: text("awarded_vendor"),
     committedCost: money("committed_cost"),
     jobtreadCostItemId: text("jobtread_cost_item_id"),
+    /** JobTread's order, so the budget reads the way it does there. */
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** Set when the line disappears from JobTread; kept so package links survive. */
+    removedAt: timestamp("removed_at", { withTimezone: true }),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("budget_lines_job_code_uq").on(t.jobId, t.lineCode)],
+  (t) => [
+    uniqueIndex("budget_lines_job_code_uq").on(t.jobId, t.lineCode),
+    uniqueIndex("budget_lines_jobtread_uq").on(t.jobtreadCostItemId),
+  ],
 );
 
 // ---------------------------------------------------------------- packages & bids

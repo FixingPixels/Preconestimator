@@ -9,6 +9,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { JobBudgetCard } from "../components/Budget";
 
 const selectClass =
   "border-input h-9 w-full rounded-md border bg-input-background px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -132,8 +133,13 @@ function NewPackageForm({ job, onCreated }: { job: JobDetail; onCreated: (id: nu
 export function JobPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { data: job, error, reload } = useApi<JobDetail>(`/api/jobs/${id}`);
+  const [poll, setPoll] = useState(false);
+  const { data: job, error, reload } = useApi<JobDetail>(`/api/jobs/${id}`, poll ? 3000 : undefined);
   const [adding, setAdding] = useState(false);
+
+  // Poll while a budget refresh from JobTread is running.
+  const syncing = Boolean(job?.budget.syncing);
+  if (syncing !== poll) setPoll(syncing);
 
   if (error) return <p className="text-sm text-destructive">{error}</p>;
   if (!job) return null;
@@ -206,7 +212,16 @@ export function JobPage() {
                           </Link>
                         </TableCell>
                         <TableCell>{p.trade}</TableCell>
-                        <TableCell className="text-right tabular-nums">{formatMoney(p.budgetCost)}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatMoney(p.budgetCost)}
+                          <p className="text-xs text-muted-foreground">
+                            {p.budgetLineCount
+                              ? `${p.budgetLineCount} JobTread ${p.budgetLineCount === 1 ? "line" : "lines"}`
+                              : p.budgetCost !== null
+                                ? "entered by hand"
+                                : ""}
+                          </p>
+                        </TableCell>
                         <TableCell className="text-right tabular-nums">{p.bidCount}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatMoney(p.lowBid)}
@@ -222,6 +237,8 @@ export function JobPage() {
           )}
         </CardContent>
       </Card>
+
+      <JobBudgetCard jobId={job.id} budget={job.budget} onChange={reload} />
     </div>
   );
 }

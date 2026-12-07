@@ -67,6 +67,8 @@ export interface PackageSummary {
   status: "draft" | "out_to_bid" | "leveling" | "awarded" | "cancelled";
   bidCount: number;
   lowBid: number | null;
+  /** Budget lines linked to the package; its budget is their cost when there are any. */
+  budgetLineCount: number;
 }
 
 export interface JobDetail {
@@ -78,6 +80,7 @@ export interface JobDetail {
   jobtreadJobId: string | null;
   status: "active" | "closed";
   packages: PackageSummary[];
+  budget: JobBudget;
 }
 
 export type ExtractionStatus = "pending" | "extracting" | "extracted" | "needs_review" | "reviewed" | "failed";
@@ -148,4 +151,37 @@ export interface PackageDetail {
   /** Uploads not yet attached to a bid (waiting, being read, or failed). */
   pending: DocumentView[];
   vendors: VendorOption[];
+  /** The job's whole budget (for choosing lines), linked lines marked by their packages. */
+  jobBudget: JobBudget;
+  /** Lines linked to this package. */
+  budgetLineIds: number[];
+  /** Lines the app thinks belong to this package, best first. */
+  suggestedLineIds: number[];
+}
+
+export interface BudgetLineView {
+  id: number;
+  name: string;
+  description: string | null;
+  group: string | null;
+  costCode: string | null;
+  costCodeName: string | null;
+  costType: string | null;
+  csiDivision: string | null;
+  /** Larkin's cost; bids are compared against this. */
+  cost: number;
+  /** Cost plus builder's fee. */
+  price: number;
+  /** Gone from JobTread since the last sync. */
+  removed: boolean;
+  packages: Array<{ id: number; packageCode: string }>;
+}
+
+export interface JobBudget {
+  syncedAt: string | null;
+  /** A refresh from JobTread is queued or running. */
+  syncing: boolean;
+  lines: BudgetLineView[];
+  totalCost: number;
+  totalPrice: number;
 }
