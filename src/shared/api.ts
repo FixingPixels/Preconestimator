@@ -186,7 +186,8 @@ export interface BudgetLineView {
   price: number;
   /** Gone from JobTread since the last sync. */
   removed: boolean;
-  packages: Array<{ id: number; packageCode: string }>;
+  /** Packages the line is linked to; a cancelled one no longer counts it. */
+  packages: Array<{ id: number; packageCode: string; cancelled: boolean }>;
 }
 
 export interface JobBudget {
@@ -210,4 +211,6 @@ export interface ApplySuggestedReport {
   noSuggestion: string[];
   /** Budget lines now counted in more than one package. */
   shared: Array<{ line: string; packages: string[] }>;
+  /** Cancelled packages: skipped. Missing from reports saved before this was added. */
+  cancelled?: string[];
 }

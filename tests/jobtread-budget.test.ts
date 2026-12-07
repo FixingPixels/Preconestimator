@@ -224,4 +224,33 @@ describe.skipIf(!TEST_DATABASE_URL)("applySuggestedBudgets", () => {
     expect(again.applied).toEqual([]);
     expect(again.kept).toHaveLength(9);
   });
+
+  it("skips cancelled packages and doesn't count their lines as shared", async () => {
+    const [job] = await db.insert(jobs).values({ jobtreadJobId: "22Pfc8kNyuHu", name: "40 Oak St", jobCode: "40OAK" }).returning();
+    const items = [...fortyOak, ...fortyOakMore];
+    const stub = (async () => new Response(JSON.stringify({ job: { costItems: { nodes: items, nextPage: null } } }))) as unknown as typeof fetch;
+    await syncJobBudget(db, testConfig({ JOBTREAD_GRANT_KEY: "k" }), job.id, stub);
+
+    // 40OAK-33 (site utilities) was folded into 40OAK-31 after being linked to the Sitework line.
+    const [earthwork, utilities] = await db
+      .insert(packages)
+      .values([
+        { jobId: job.id, packageCode: "40OAK-31", trade: "Excavation", csiDivision: "31" },
+        { jobId: job.id, packageCode: "40OAK-33", trade: "Excavation", csiDivision: "33" },
+      ])
+      .returning();
+    const [sitework] = await db.select().from(budgetLines).where(eq(budgetLines.lineName, "31 00 00 Sitework"));
+    await setPackageBudgetLines(db, utilities.id, [sitework.id]);
+    await db.update(packages).set({ status: "cancelled" }).where(eq(packages.id, utilities.id));
+
+    const report = await applySuggestedBudgets(db, job.id);
+    expect(report.applied).toEqual([
+      { packageCode: "40OAK-31", lines: ["31 00 00 Sitework"], total: 850000, basis: "name" },
+    ]);
+    expect(report.cancelled).toEqual(["40OAK-33"]);
+    expect(report.kept).toEqual([]);
+    expect(report.shared).toEqual([]);
+    const [after] = await db.select().from(packages).where(eq(packages.id, earthwork.id));
+    expect(after.budgetCost).toBe("850000.00");
+  });
 });

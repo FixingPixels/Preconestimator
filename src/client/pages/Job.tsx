@@ -170,6 +170,8 @@ export function JobPage() {
 
   if (error) return <p className="text-sm text-destructive">{error}</p>;
   if (!job) return null;
+  const live = job.packages.filter((p) => p.status !== "cancelled");
+  const cancelled = job.packages.filter((p) => p.status === "cancelled");
 
   return (
     <div className="space-y-6">
@@ -207,7 +209,7 @@ export function JobPage() {
             <CardDescription>One package per trade being bid.</CardDescription>
           </div>
           <div className="flex flex-wrap justify-end gap-2">
-            {job.jobtreadJobId && job.packages.length > 0 && (
+            {job.jobtreadJobId && live.length > 0 && (
               <ApplySuggestedBudgets jobId={job.id} budget={job.budget} onStarted={reload} />
             )}
             {job.jobCode && !adding && (
@@ -226,7 +228,7 @@ export function JobPage() {
           )}
           {!job.jobCode && <p className="text-sm text-muted-foreground">Set a job code to create packages.</p>}
           {adding && <NewPackageForm job={job} onCreated={(pid) => navigate(`/packages/${pid}`)} />}
-          {job.packages.length > 0 && (
+          {live.length > 0 && (
             <div className="-mx-6">
               <Table>
                 <TableHeader>
@@ -240,7 +242,7 @@ export function JobPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {job.packages.map((p) => {
+                  {live.map((p) => {
                     const vs = versusBudget(p.lowBid, p.budgetCost);
                     return (
                       <TableRow key={p.id}>
@@ -249,7 +251,14 @@ export function JobPage() {
                             {p.packageCode}
                           </Link>
                         </TableCell>
-                        <TableCell>{p.trade}</TableCell>
+                        <TableCell className="max-w-xs whitespace-normal">
+                          {p.trade}
+                          {p.scopeSummary && (
+                            <p className="line-clamp-2 text-xs text-muted-foreground" title={p.scopeSummary}>
+                              {p.scopeSummary}
+                            </p>
+                          )}
+                        </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatMoney(p.budgetCost)}
                           <p className="text-xs text-muted-foreground">
@@ -274,6 +283,21 @@ export function JobPage() {
                 </TableBody>
               </Table>
             </div>
+          )}
+          {cancelled.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Cancelled:{" "}
+              {cancelled.map((p, i) => (
+                <span key={p.id}>
+                  {i > 0 && ", "}
+                  <Link to={`/packages/${p.id}`} className="hover:underline">
+                    {p.packageCode}
+                  </Link>{" "}
+                  ({p.trade})
+                </span>
+              ))}
+              . Not counted in budgets or suggestions.
+            </p>
           )}
         </CardContent>
       </Card>
