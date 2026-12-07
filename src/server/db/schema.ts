@@ -65,6 +65,8 @@ export const jobs = pgTable("jobs", {
   /** JobTread job number, e.g. "32". */
   number: text("number"),
   address: text("address"),
+  /** Town or city, as JobTread records it on the job's location. */
+  city: text("city"),
   /** Short code used in Package and Bid IDs, e.g. BLAN. */
   jobCode: text("job_code").unique(),
   driveFolderId: text("drive_folder_id"),

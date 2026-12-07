@@ -63,7 +63,7 @@ export function jobRoutes() {
 
   r.get("/jobs", async (c) => {
     const result = await c.var.db.execute(sql`
-      SELECT j.id, j.name, j.number, j.address, j.job_code, j.status, j.last_synced_at,
+      SELECT j.id, j.name, j.number, j.address, j.city, j.job_code, j.status, j.last_synced_at,
              count(DISTINCT p.id)::int AS packages,
              count(b.id) FILTER (WHERE b.status IN ('sent', 'followed_up'))::int AS bids_out,
              count(b.id) FILTER (WHERE b.status = 'received')::int AS bids_received,
@@ -78,6 +78,7 @@ export function jobRoutes() {
       name: row.name,
       number: row.number,
       address: row.address,
+      city: row.city,
       jobCode: row.job_code,
       status: row.status,
       packages: row.packages,
