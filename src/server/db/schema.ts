@@ -164,6 +164,8 @@ export const packages = pgTable("packages", {
   rfbDocId: text("rfb_doc_id"),
   dueDate: date("due_date"),
   status: packageStatus("status").notNull().default("draft"),
+  /** The Packages row in the Airtable Bid Request Tracker. */
+  airtableRecordId: text("airtable_record_id").unique(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -219,6 +221,8 @@ export const bids = pgTable(
     inclusionsExclusions: text("inclusions_exclusions"),
     unsolicited: boolean("unsolicited").notNull().default(false),
     notes: text("notes"),
+    /** The Bids row in the Airtable Bid Request Tracker. */
+    airtableRecordId: text("airtable_record_id").unique(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

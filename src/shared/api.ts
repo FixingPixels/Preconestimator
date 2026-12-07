@@ -23,7 +23,7 @@ export interface JobSummary {
   lastSyncedAt: string | null;
 }
 
-export type IntegrationKey = "googleSignIn" | "googleWorkspace" | "jobtread" | "claude";
+export type IntegrationKey = "googleSignIn" | "googleWorkspace" | "jobtread" | "claude" | "airtable";
 
 export interface SystemStatus {
   integrations: Record<IntegrationKey, boolean>;
@@ -48,6 +48,18 @@ export interface SystemStatus {
   };
   taskTypes: Array<{ type: string; description: string }>;
   schedules: Array<{ type: string; when: string }>;
+  airtable: { lastRun: AirtableSyncReport | null };
+}
+
+/** What the last Airtable sync did (see src/server/integrations/airtable-sync.ts). */
+export interface AirtableSyncReport {
+  at: string;
+  ok: boolean;
+  error?: string;
+  pulled: { packagesCreated: number; packagesUpdated: number; bidsCreated: number; bidsUpdated: number };
+  pushed: { created: number; updated: number; bidIdsChanged: number };
+  skipped: Array<{ item: string; reason: string }>;
+  notInAirtable: string[];
 }
 
 export interface TestResult {

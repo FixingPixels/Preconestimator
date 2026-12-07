@@ -56,7 +56,9 @@ Set these in Velocity → Environment Variables. `.env.example` lists them all.
 | `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` | yes | step 5 |
 | `GOOGLE_SERVICE_ACCOUNT_JSON_BASE64`, `GOOGLE_IMPERSONATE_USER` | Phase 2 | step 6 |
 | `JOBTREAD_GRANT_KEY` | Phase 1 | JobTread → Settings → API |
-| `ANTHROPIC_API_KEY` | Phase 3 | console.anthropic.com |
+| `ANTHROPIC_API_KEY` | yes | console.anthropic.com |
+| `AIRTABLE_TOKEN` | for the Airtable sync | step 7 |
+| `AIRTABLE_BASE_ID` | for the Airtable sync | `appSpFLFeRXfi2fEP` (Bid Request Tracker) |
 
 Never set `AUTH_DEV_USER` in production (it is ignored when
 `NODE_ENV=production`, but leave it out anyway).
@@ -117,6 +119,30 @@ domain-wide delegation acting as one user (`GOOGLE_IMPERSONATE_USER`).
 4. Set `GOOGLE_IMPERSONATE_USER` to the mailbox bids arrive in
    (chris@larkinbuilders.com).
 5. System page → Gmail, Drive & Sheets → **Test**.
+
+## 7. Airtable Bid Request Tracker
+
+Larkin's bid tracking lives in the Airtable base **Bid Request Tracker**
+(`appSpFLFeRXfi2fEP`). The app keeps it current: `airtable.sync` runs every 15
+minutes, shortly after each bid is read, and from **System → Airtable sync →
+Run now**.
+
+1. In Airtable: account → Developer hub → Personal access tokens → Create.
+   Scopes `data.records:read`, `data.records:write`, `schema.bases:read`;
+   access: only the Bid Request Tracker base.
+2. In Velocity set `AIRTABLE_TOKEN` (mark it Sensitive) and
+   `AIRTABLE_BASE_ID=appSpFLFeRXfi2fEP`, then redeploy.
+3. System → Airtable → **Test** should name the first job.
+4. Before the first run, check that each bidding job's code in the app equals
+   its Airtable Job Code, and that its package codes match Airtable's Package
+   IDs (e.g. `OAK-07B`). Packages that don't match are listed under "Packages
+   not in Airtable" and their bids are not pushed.
+
+Who writes what: Airtable owns jobs, packages and invitations (the
+`bid-project-setup` and `bid-send` skills); the app owns everything from
+receiving a bid onward. The sync never deletes an Airtable record, never writes
+a computed field (formula, rollup, count, lookup) and never moves a status
+backwards.
 
 ## Local development
 

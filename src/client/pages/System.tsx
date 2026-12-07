@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CheckCircle2, CircleDashed, RefreshCw, AlertTriangle } from "lucide-react";
-import type { IntegrationKey, SystemStatus, TestResult } from "@shared/api";
+import type { AirtableSyncReport, IntegrationKey, SystemStatus, TestResult } from "@shared/api";
 import { api, useApi, formatDateTime, minutesAgo } from "../lib/api";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -12,6 +12,7 @@ const integrations: Array<{ key: IntegrationKey; name: string; purpose: string; 
   { key: "googleWorkspace", name: "Gmail, Drive & Sheets", purpose: "Bid inbox, Bid Responses filing, Bid Tracker", testable: true },
   { key: "jobtread", name: "JobTread", purpose: "Jobs, vendors, budgets, awards", testable: true },
   { key: "claude", name: "Claude", purpose: "Reading bid PDFs, scope mapping, trade checks", testable: true },
+  { key: "airtable", name: "Airtable", purpose: "Bid Request Tracker: packages, invitations, received bids", testable: true },
 ];
 
 function IntegrationRow({ name, purpose, configured, testKey }: { name: string; purpose: string; configured: boolean; testKey?: string }) {
@@ -155,6 +156,8 @@ export function SystemPage() {
         </Card>
       </div>
 
+      {data.integrations.airtable && <AirtableCard report={data.airtable.lastRun} onRun={reload} />}
+
       {data.tasks.failed.length > 0 && (
         <Card>
           <CardHeader>
@@ -228,5 +231,77 @@ export function SystemPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** Last Airtable sync: when, what changed, and what was skipped and why. */
+function AirtableCard({ report, onRun }: { report: AirtableSyncReport | null; onRun: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    try {
+      await api("/api/system/airtable/sync", { method: "POST" });
+      setMessage("Queued. It runs within a minute; refresh to see the result.");
+      onRun();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const changes = report
+    ? [
+        report.pulled.packagesCreated + report.pulled.packagesUpdated
+          ? `${report.pulled.packagesCreated + report.pulled.packagesUpdated} packages pulled`
+          : "",
+        report.pulled.bidsCreated + report.pulled.bidsUpdated
+          ? `${report.pulled.bidsCreated + report.pulled.bidsUpdated} invitations pulled`
+          : "",
+        report.pushed.created ? `${report.pushed.created} bids added to Airtable` : "",
+        report.pushed.updated ? `${report.pushed.updated} bids updated in Airtable` : "",
+      ].filter(Boolean)
+    : [];
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-2">
+        <div>
+          <CardTitle className="text-base">Airtable sync</CardTitle>
+          <CardDescription>
+            Every 15 minutes, and shortly after a bid is read.{" "}
+            {report ? `Last run ${formatDateTime(report.at)}${report.ok ? "" : " (failed)"}.` : "Hasn't run yet."}
+          </CardDescription>
+        </div>
+        <Button variant="outline" size="sm" onClick={run} disabled={busy}>
+          <RefreshCw /> Run now
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {message && <p className="text-muted-foreground">{message}</p>}
+        {report?.error && <p className="text-destructive">{report.error}</p>}
+        {report && <p>{changes.length ? changes.join(" · ") : "Nothing to change."}</p>}
+        {report && report.skipped.length > 0 && (
+          <div>
+            <p className="mb-1 font-medium">Skipped or to check</p>
+            <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">
+              {report.skipped.map((s, i) => (
+                <li key={i}>
+                  <span className="text-foreground">{s.item}</span>: {s.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {report && report.notInAirtable.length > 0 && (
+          <p className="text-muted-foreground">
+            <span className="font-medium text-foreground">Packages not in Airtable:</span> {report.notInAirtable.join(", ")}.
+            Add them in Airtable to sync their bids; nothing is merged or renamed automatically.
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
