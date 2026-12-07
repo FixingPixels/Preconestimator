@@ -53,7 +53,7 @@ export interface PaveJob {
   name: string;
   number: string | null;
   closedOn: string | null;
-  location: { address: string | null } | null;
+  location: { address: string | null; city: string | null } | null;
 }
 
 type Fetch = typeof fetch;
@@ -154,6 +154,7 @@ export function mapJob(j: PaveJob) {
     name: j.name,
     number: j.number,
     address: j.location?.address ?? null,
+    city: j.location?.city?.trim() || null,
     status: (j.closedOn ? "closed" : "active") as "active" | "closed",
   };
 }
@@ -162,7 +163,7 @@ const fieldsQuery = (size: number) => ({ $: { size }, nodes: { value: {}, custom
 
 export async function syncJobTread(db: Db, c: Config, fetchImpl: Fetch = fetch) {
   const [jtJobs, jtVendors] = await Promise.all([
-    fetchAll<PaveJob>(c, "jobs", JOB_PAGE_SIZE, {}, { id: {}, name: {}, number: {}, closedOn: {}, location: { address: {} } }, fetchImpl),
+    fetchAll<PaveJob>(c, "jobs", JOB_PAGE_SIZE, {}, { id: {}, name: {}, number: {}, closedOn: {}, location: { address: {}, city: {} } }, fetchImpl),
     fetchAll<PaveVendor>(
       c,
       "accounts",
@@ -186,7 +187,7 @@ export async function syncJobTread(db: Db, c: Config, fetchImpl: Fetch = fetch) 
       .values({ ...j, lastSyncedAt: now })
       .onConflictDoUpdate({
         target: jobs.jobtreadJobId,
-        set: { name: j.name, number: j.number, address: j.address, status: j.status, lastSyncedAt: now, updatedAt: now },
+        set: { name: j.name, number: j.number, address: j.address, city: j.city, status: j.status, lastSyncedAt: now, updatedAt: now },
       });
   }
   for (const v of jtVendors.map(mapVendor)) {

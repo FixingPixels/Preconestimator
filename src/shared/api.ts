@@ -13,6 +13,7 @@ export interface JobSummary {
   name: string;
   number: string | null;
   address: string | null;
+  city: string | null;
   jobCode: string | null;
   status: "active" | "closed";
   packages: number;

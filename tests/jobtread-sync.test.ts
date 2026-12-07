@@ -113,7 +113,7 @@ describe.skipIf(!TEST_DATABASE_URL)("syncJobTread", () => {
   function fakePave(vendorList: PaveVendor[]) {
     const jobPages: Record<string, { nodes: unknown[]; nextPage: string | null }> = {
       first: {
-        nodes: [{ id: "J1", name: "46 Second Lane", number: "32", closedOn: null, location: { address: "46 Second Lane, Chelmsford, MA" } }],
+        nodes: [{ id: "J1", name: "46 Second Lane", number: "32", closedOn: null, location: { address: "46 Second Lane, Chelmsford, MA", city: "Chelmsford" } }],
         nextPage: "p2",
       },
       p2: { nodes: [{ id: "J2", name: "Old Job", number: "3", closedOn: "2026-01-01", location: null }], nextPage: null },
@@ -136,9 +136,9 @@ describe.skipIf(!TEST_DATABASE_URL)("syncJobTread", () => {
 
     await syncJobTread(db, c, fakePave([massGreen]));
     const all = await db.select().from(jobs).orderBy(jobs.name);
-    expect(all.map((j) => [j.name, j.status, j.jobCode])).toEqual([
-      ["46 Second Lane", "active", "SECL"],
-      ["Old Job", "closed", null],
+    expect(all.map((j) => [j.name, j.status, j.jobCode, j.city])).toEqual([
+      ["46 Second Lane", "active", "SECL", "Chelmsford"],
+      ["Old Job", "closed", null, null],
     ]);
     expect((await db.select().from(vendors))[0].trades).toEqual(["Insulation"]);
   });
