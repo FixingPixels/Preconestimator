@@ -41,7 +41,9 @@ Done (pilot: 46 Second Lane insulation):
   packages. Lines gone from JobTread are kept as removed. Packages link to
   budget lines (suggested by cost code / name, then CSI division; people
   confirm) and their budget is the lines' total cost; bids compare against
-  cost, not price.
+  cost, not price. "Apply suggested budgets from JobTread" on the job page
+  refreshes the budget and links suggestions to every unlinked package at
+  once, reporting shared lines and packages with no match.
 
 Still to do:
 

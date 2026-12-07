@@ -1,6 +1,6 @@
 import { TaskRegistry } from "./registry";
 import { pruneTask, pingTask } from "./handlers/system";
-import { jobtreadBudgetTask, jobtreadBudgetsTask, jobtreadSyncTask } from "./handlers/jobtread";
+import { applySuggestedBudgetsTask, jobtreadBudgetTask, jobtreadBudgetsTask, jobtreadSyncTask } from "./handlers/jobtread";
 import { bidExtractTask } from "./handlers/bids";
 import { airtableSyncTask } from "./handlers/airtable";
 
@@ -12,6 +12,7 @@ export function buildRegistry(): TaskRegistry {
     .register(jobtreadSyncTask)
     .register(jobtreadBudgetTask)
     .register(jobtreadBudgetsTask)
+    .register(applySuggestedBudgetsTask)
     .register(bidExtractTask())
     .register(airtableSyncTask);
 }

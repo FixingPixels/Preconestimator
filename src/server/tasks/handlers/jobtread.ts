@@ -2,7 +2,8 @@ import { sql } from "drizzle-orm";
 import type { TaskDefinition } from "../registry";
 import { PermanentTaskError } from "../registry";
 import { syncJobTread } from "../../integrations/jobtread-sync";
-import { syncJobBudget } from "../../integrations/jobtread-budget";
+import { applySuggestedBudgets, syncJobBudget } from "../../integrations/jobtread-budget";
+import { syncState } from "../../db/schema";
 
 export const jobtreadSyncTask: TaskDefinition = {
   type: "jobtread.sync",
@@ -46,5 +47,27 @@ export const jobtreadBudgetsTask: TaskDefinition = {
     }
     if (failed.length && !synced.length) throw new Error(`Budget sync failed: ${failed.map((f) => `job ${f.jobId}: ${f.error}`).join("; ")}`);
     return { synced, failed };
+  },
+};
+
+/**
+ * Job page "Apply suggested budgets from JobTread": refresh the job's budget,
+ * then link suggested lines to every package that has none. The summary is
+ * kept in sync_state for the job page.
+ */
+export const applySuggestedBudgetsTask: TaskDefinition = {
+  type: "budget.applySuggested",
+  description: "Refresh a job's budget from JobTread and link suggested lines to its packages",
+  timeoutSeconds: 180,
+  async run(payload, { db, config }) {
+    const jobId = Number(payload.jobId);
+    if (!Number.isInteger(jobId)) throw new PermanentTaskError("jobId missing");
+    if (config.JOBTREAD_GRANT_KEY) await syncJobBudget(db, config, jobId);
+    const report = await applySuggestedBudgets(db, jobId);
+    await db
+      .insert(syncState)
+      .values({ key: `budget.applied:${jobId}`, value: report })
+      .onConflictDoUpdate({ target: syncState.key, set: { value: report, updatedAt: new Date() } });
+    return { applied: report.applied.length, noSuggestion: report.noSuggestion.length, shared: report.shared.length };
   },
 };

@@ -1,6 +1,7 @@
 import { sql, eq, and } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { backgroundTasks } from "../db/schema";
+import { wakeTaskLoop } from "./wake";
 
 export type Task = typeof backgroundTasks.$inferSelect;
 
@@ -32,6 +33,8 @@ export async function enqueue(
     })
     .onConflictDoNothing({ target: backgroundTasks.dedupeKey })
     .returning({ id: backgroundTasks.id });
+  // Due now: don't wait for the next once-a-minute tick.
+  if (rows[0] && (!opts.runAfter || opts.runAfter.getTime() <= Date.now())) wakeTaskLoop();
   return rows[0]?.id ?? null;
 }
 

@@ -9,7 +9,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
-import { JobBudgetCard } from "../components/Budget";
+import { AppliedBudgetsSummary, ApplySuggestedBudgets, JobBudgetCard } from "../components/Budget";
 
 const selectClass =
   "border-input h-9 w-full rounded-md border bg-input-background px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -50,7 +50,9 @@ function JobCodeForm({ job, onSaved }: { job: JobDetail; onSaved: () => void }) 
         </Button>
       )}
       <p className="w-full text-xs text-muted-foreground">
-        {locked ? "Used in package and bid IDs, so it can't change now." : "Used in package and bid IDs, e.g. SECL-07-01."}
+        {locked
+          ? "Used in package and bid IDs, so it can't change now."
+          : "Used in package and bid IDs, e.g. SECL-07-01."}
       </p>
       {error && <p className="w-full text-xs text-destructive">{error}</p>}
     </form>
@@ -105,12 +107,29 @@ function NewPackageForm({ job, onCreated }: { job: JobDetail; onCreated: (id: nu
       </div>
       <div className="space-y-1">
         <Label htmlFor="division">CSI division</Label>
-        <Input id="division" value={division} onChange={(e) => setDivision(e.target.value)} placeholder="07" maxLength={2} required />
-        {job.jobCode && division && <p className="text-xs text-muted-foreground">Package ID {job.jobCode}-{division}</p>}
+        <Input
+          id="division"
+          value={division}
+          onChange={(e) => setDivision(e.target.value)}
+          placeholder="07"
+          maxLength={2}
+          required
+        />
+        {job.jobCode && division && (
+          <p className="text-xs text-muted-foreground">
+            Package ID {job.jobCode}-{division}
+          </p>
+        )}
       </div>
       <div className="space-y-1">
         <Label htmlFor="budget">Budget (cost)</Label>
-        <Input id="budget" inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="6,500" />
+        <Input
+          id="budget"
+          inputMode="decimal"
+          value={budget}
+          onChange={(e) => setBudget(e.target.value)}
+          placeholder="6,500"
+        />
       </div>
       <div className="space-y-1">
         <Label htmlFor="due">Bids due</Label>
@@ -118,7 +137,13 @@ function NewPackageForm({ job, onCreated }: { job: JobDetail; onCreated: (id: nu
       </div>
       <div className="space-y-1 sm:col-span-2">
         <Label htmlFor="scope">Scope</Label>
-        <Textarea id="scope" value={scope} onChange={(e) => setScope(e.target.value)} rows={2} placeholder="Optional summary of what this package covers" />
+        <Textarea
+          id="scope"
+          value={scope}
+          onChange={(e) => setScope(e.target.value)}
+          rows={2}
+          placeholder="Optional summary of what this package covers"
+        />
       </div>
       {error && <p className="text-sm text-destructive sm:col-span-2">{error}</p>}
       <div className="sm:col-span-2">
@@ -137,9 +162,11 @@ export function JobPage() {
   const { data: job, error, reload } = useApi<JobDetail>(`/api/jobs/${id}`, poll ? 3000 : undefined);
   const [adding, setAdding] = useState(false);
 
-  // Poll while a budget refresh from JobTread is running.
-  const syncing = Boolean(job?.budget.syncing);
-  if (syncing !== poll) setPoll(syncing);
+  // Poll while a budget refresh or "apply suggested budgets" is running.
+  const working = Boolean(job?.budget.syncing || job?.budget.applying);
+  if (working !== poll) setPoll(working);
+  // The summary of the last apply, until hidden (per browser session).
+  const [hiddenApply, setHiddenApply] = useState<string | null>(null);
 
   if (error) return <p className="text-sm text-destructive">{error}</p>;
   if (!job) return null;
@@ -179,13 +206,24 @@ export function JobPage() {
             <CardTitle className="text-base">Bid packages</CardTitle>
             <CardDescription>One package per trade being bid.</CardDescription>
           </div>
-          {job.jobCode && !adding && (
-            <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-              <Plus /> New package
-            </Button>
-          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            {job.jobtreadJobId && job.packages.length > 0 && (
+              <ApplySuggestedBudgets jobId={job.id} budget={job.budget} onStarted={reload} />
+            )}
+            {job.jobCode && !adding && (
+              <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                <Plus /> New package
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          {job.budget.lastApply && hiddenApply !== job.budget.lastApply.at && !job.budget.applying && (
+            <AppliedBudgetsSummary
+              report={job.budget.lastApply}
+              onDismiss={() => setHiddenApply(job.budget.lastApply!.at)}
+            />
+          )}
           {!job.jobCode && <p className="text-sm text-muted-foreground">Set a job code to create packages.</p>}
           {adding && <NewPackageForm job={job} onCreated={(pid) => navigate(`/packages/${pid}`)} />}
           {job.packages.length > 0 && (
@@ -225,7 +263,9 @@ export function JobPage() {
                         <TableCell className="text-right tabular-nums">{p.bidCount}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatMoney(p.lowBid)}
-                          {vs && <p className={`text-xs ${vs.over ? "text-destructive" : "text-green-700"}`}>{vs.text}</p>}
+                          {vs && (
+                            <p className={`text-xs ${vs.over ? "text-destructive" : "text-green-700"}`}>{vs.text}</p>
+                          )}
                         </TableCell>
                         <TableCell className="hidden pr-6 md:table-cell">{formatDate(p.dueDate)}</TableCell>
                       </TableRow>

@@ -38,3 +38,13 @@ export const fortyOak: PaveCostItem[] = [
   ),
   item("22PgLKFpBCmd", "32 90 00 Landscaping", 174720, ["3-6100", "LANDSCAPING"]),
 ];
+
+/** More of 40 Oak St's real JobTread lines, for the suggestion rules. */
+export const fortyOakMore: PaveCostItem[] = [
+  item("22PgLK9P3Tmh", "05 10 00 Structural Steel & Misc. Metals", 728252, ["3-3100", "FRAMING MATERIALS"]),
+  item("22PgLK9aBegz", "06 10 00 Rough Carpentry", 1578842, ["3-3100", "FRAMING MATERIALS"]),
+  item("22PgLK9mXde2", "06 20 00 Finish Carpentry", 235234, ["3-5200", "INTERIOR TRIM"]),
+  item("22PgLKDQZ8G7", "10 44 00 Specialties - Fire Extinguishers", 5498, ["3-5200", "INTERIOR TRIM"]),
+  item("22PgLKEn8Nd9", "21 00 00 Fire Suppression", 358060, ["3-3600", "PLUMBING"]),
+  item("22PgLKFNEip3", "26 00 00 Electrical & Fire Alarm", 1532727, ["3-3700", "ELECTRICAN"]),
+];

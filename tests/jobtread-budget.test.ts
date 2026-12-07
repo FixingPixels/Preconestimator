@@ -1,17 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { eq } from "drizzle-orm";
 import {
+  applySuggestedBudgets,
   csiDivisionOf,
   mapCostItem,
   setPackageBudgetLines,
   suggestBudgetLines,
+  suggestForPackage,
   syncJobBudget,
   type PaveCostItem,
 } from "../src/server/integrations/jobtread-budget";
 import { budgetLines, jobs, packages } from "../src/server/db/schema";
 import type { Db } from "../src/server/db/client";
 import { freshDb, testConfig, TEST_DATABASE_URL } from "./helpers";
-import { fortyOak } from "./fixtures/budget-40-oak";
+import { fortyOak, fortyOakMore } from "./fixtures/budget-40-oak";
 
 describe("budget line mapping", () => {
   it("reads the CSI division from the line or its group", () => {
@@ -55,6 +57,29 @@ describe("budget line suggestions", () => {
 
   it("falls back to the CSI division when no name matches", () => {
     expect(names(suggestBudgetLines({ trade: "Site Work", csiDivision: "31" }, lines))).toEqual(["31 00 00 Sitework"]);
+  });
+
+  // 40 Oak's real budget lines against Airtable's real OAK packages.
+  const all = [...fortyOak, ...fortyOakMore].map((i, n) => ({ ...mapCostItem(i, n), id: n + 1, removedAt: null }));
+  const pick = (trade: string, csiDivision: string, claimed = new Set<number>()) =>
+    suggestForPackage({ trade, csiDivision }, all, claimed).lineIds.map((id) => all[id - 1].lineName);
+
+  it("prefers matching lines in the package's own division", () => {
+    // The FRAMING cost code covers steel and rough carpentry; "siding" names the siding line.
+    expect(pick("Framing, Siding, Walls", "06")).toEqual(["06 10 00 Rough Carpentry"]); // OAK-06
+    expect(pick("Framing, Siding, Walls", "07")).toEqual(["07 46 00 Siding"]); // OAK-07D
+    expect(pick("Fire Protection", "21")).toEqual(["21 00 00 Fire Suppression"]); // OAK-21
+  });
+
+  it("keeps only the best match when a common word hits several lines", () => {
+    // "fire" alone hits suppression, extinguishers and the alarm line; "fire" + "alarm" picks the alarm line.
+    expect(pick("Low Voltage / Fire Alarm", "27")).toEqual(["26 00 00 Electrical & Fire Alarm"]); // OAK-27
+  });
+
+  it("ignores generic trade words and lets a catch-all package take only unclaimed lines in its division", () => {
+    const claimed = new Set(all.filter((l) => /Thermal|Siding|Roofing|Fireproofing/.test(l.lineName)).map((l) => l.id));
+    expect(pick("Other", "07", claimed)).toEqual(["07 10 00 Dampproofing / Waterproofing"]); // OAK-07E
+    expect(suggestForPackage({ trade: "Other", csiDivision: "01" }, all).basis).toBe("none"); // OAK-01
   });
 
   it("never suggests removed lines", () => {
@@ -136,5 +161,67 @@ describe.skipIf(!TEST_DATABASE_URL)("syncJobBudget", () => {
     const [line] = await db.select().from(budgetLines).limit(1);
     await expect(setPackageBudgetLines(db, pkg.id, [line.id])).rejects.toThrow(/aren't on this job/);
     expect(await setPackageBudgetLines(db, pkg.id, [])).toEqual({ lines: 0, budgetCost: 6500 });
+  });
+});
+
+describe.skipIf(!TEST_DATABASE_URL)("applySuggestedBudgets", () => {
+  let db: Db;
+  let close: () => Promise<void>;
+  beforeEach(async () => ({ db, close } = await freshDb()));
+  afterEach(async () => close());
+
+  it("links every unlinked 40 Oak package, keeps hand-linked ones, and reports shared lines", async () => {
+    const [job] = await db.insert(jobs).values({ jobtreadJobId: "22Pfc8kNyuHu", name: "40 Oak St", jobCode: "OAK" }).returning();
+    const items = [...fortyOak, ...fortyOakMore];
+    const stub = (async () => new Response(JSON.stringify({ job: { costItems: { nodes: items, nextPage: null } } }))) as unknown as typeof fetch;
+    await syncJobBudget(db, testConfig({ JOBTREAD_GRANT_KEY: "k" }), job.id, stub);
+
+    // Packages as Airtable has them for 40 Oak (plus one already linked by hand).
+    const mk = (packageCode: string, trade: string, csiDivision: string) => ({ jobId: job.id, packageCode, trade, csiDivision });
+    const pkgs = await db
+      .insert(packages)
+      .values([
+        mk("OAK-07B", "Insulation", "07"),
+        mk("OAK-07C", "Roofing", "07"),
+        mk("OAK-07D", "Framing, Siding, Walls", "07"),
+        mk("OAK-07E", "Other", "07"),
+        mk("OAK-06", "Framing, Siding, Walls", "06"),
+        mk("OAK-31", "Excavation", "31"),
+        mk("OAK-27", "Low Voltage / Fire Alarm", "27"),
+        mk("OAK-28", "Low Voltage / Fire Alarm", "28"),
+        mk("OAK-01", "Other", "01"),
+        mk("OAK-32", "Landscaping", "32"),
+      ])
+      .returning();
+    const landscaping = pkgs.find((p) => p.packageCode === "OAK-32")!;
+    const [gc] = await db.select().from(budgetLines).where(eq(budgetLines.lineName, "General Conditions"));
+    await setPackageBudgetLines(db, landscaping.id, [gc.id]); // a deliberate hand choice: must be kept
+
+    const report = await applySuggestedBudgets(db, job.id);
+    const applied = Object.fromEntries(report.applied.map((a) => [a.packageCode, [a.lines, a.total, a.basis]]));
+    expect(applied).toEqual({
+      "OAK-06": [["06 10 00 Rough Carpentry"], 1578842, "name"],
+      "OAK-07B": [["07 22 00 Thermal Insulation & Firestopping", "07 81 00 Fireproofing"], 391856, "name"],
+      "OAK-07C": [["07 50 00 Roofing"], 393866, "name"],
+      "OAK-07D": [["07 46 00 Siding"], 333850, "name"],
+      "OAK-07E": [["07 10 00 Dampproofing / Waterproofing"], 22379, "division"],
+      "OAK-27": [["26 00 00 Electrical & Fire Alarm"], 1532727, "name"],
+      "OAK-28": [["26 00 00 Electrical & Fire Alarm"], 1532727, "name"],
+      "OAK-31": [["31 00 00 Sitework"], 850000, "name"],
+    });
+    expect(report.kept).toEqual(["OAK-32"]);
+    expect(report.noSuggestion).toEqual(["OAK-01"]);
+    expect(report.shared).toEqual([{ line: "26 00 00 Electrical & Fire Alarm", packages: ["OAK-27", "OAK-28"] }]);
+
+    // Budgets are stored on the packages; the hand-linked one is untouched.
+    const budgets = Object.fromEntries((await db.select().from(packages)).map((p) => [p.packageCode, p.budgetCost]));
+    expect(budgets["OAK-07B"]).toBe("391856.00");
+    expect(budgets["OAK-32"]).toBe("715111.00");
+    expect(budgets["OAK-01"]).toBeNull();
+
+    // Running it again changes nothing: every package now has lines.
+    const again = await applySuggestedBudgets(db, job.id);
+    expect(again.applied).toEqual([]);
+    expect(again.kept).toHaveLength(9);
   });
 });
