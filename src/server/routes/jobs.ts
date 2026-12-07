@@ -3,12 +3,16 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { AppEnv } from "../app";
-import { bidDocuments, bidLineItems, bids, jobs, packages, vendors } from "../db/schema";
+import { bidDocuments, bidLineItems, bids, budgetLines, jobs, packageBudgetLines, packages, vendors } from "../db/schema";
+import type { Db } from "../db/client";
+import { setPackageBudgetLines, suggestBudgetLines } from "../integrations/jobtread-budget";
 import { enqueue } from "../tasks/queue";
 import { acceptUpload, deleteBid, deleteUpload, DeleteError, MAX_UPLOAD_BYTES, UploadError } from "../bids/intake";
 import type { BidExtraction } from "../bids/extraction";
 import type {
   BidView,
+  BudgetLineView,
+  JobBudget,
   DocumentView,
   JobDetail,
   JobSummary,
@@ -104,7 +108,8 @@ export function jobRoutes() {
     if (!job) return c.json({ error: "Job not found" }, 404);
     const pk = await db.execute(sql`
       SELECT p.*, count(b.id)::int AS bid_count,
-             min(b.bid_amount) FILTER (WHERE b.status = 'received') AS low_bid
+             min(b.bid_amount) FILTER (WHERE b.status = 'received') AS low_bid,
+             (SELECT count(*)::int FROM package_budget_lines pbl WHERE pbl.package_id = p.id) AS budget_line_count
         FROM packages p LEFT JOIN bids b ON b.package_id = p.id
        WHERE p.job_id = ${id}
        GROUP BY p.id ORDER BY p.package_code`);
@@ -117,8 +122,34 @@ export function jobRoutes() {
       jobtreadJobId: job.jobtreadJobId,
       status: job.status,
       packages: pk.rows.map((p: any) => packageSummary(p)),
+      budget: await loadJobBudget(db, job.id, job.budgetSyncedAt),
     };
     return c.json(detail);
+  });
+
+  /** Pull this job's budget from JobTread now (it also refreshes every 3 hours while the job is bidding). */
+  r.post("/jobs/:id/budget/sync", async (c) => {
+    if (!c.var.config.JOBTREAD_GRANT_KEY) return c.json({ error: "JobTread is not configured" }, 400);
+    const id = Number(c.req.param("id"));
+    const [job] = await c.var.db.select().from(jobs).where(eq(jobs.id, id));
+    if (!job) return c.json({ error: "Job not found" }, 404);
+    if (!job.jobtreadJobId) return c.json({ error: "This job isn't linked to JobTread" }, 400);
+    if (await budgetSyncPending(c.var.db, id)) return c.json({ queued: false, alreadyPending: true });
+    const taskId = await enqueue(c.var.db, "jobtread.syncBudget", { jobId: id }, { priority: 10 });
+    return c.json({ queued: true, taskId });
+  });
+
+  /** Choose which budget lines a package covers; its budget becomes their total cost. */
+  r.put("/packages/:id/budget-lines", async (c) => {
+    const body = z
+      .object({ lineIds: z.array(z.number().int().positive()).max(500) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "lineIds must be a list of budget line IDs" }, 400);
+    try {
+      return c.json(await setPackageBudgetLines(c.var.db, Number(c.req.param("id")), body.data.lineIds));
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
   });
 
   r.patch("/jobs/:id", async (c) => {
@@ -254,9 +285,26 @@ export function jobRoutes() {
     ).map((v) => ({ id: v.id, name: v.name, coiExpires: day(v.coiExpires) }));
 
     const received = bidViews.filter((b) => b.bidAmount !== null).map((b) => b.bidAmount!);
+    const jobBudget = await loadJobBudget(db, row.job.id, row.job.budgetSyncedAt);
+    const budgetLineIds = jobBudget.lines.filter((l) => l.packages.some((p) => p.id === id)).map((l) => l.id);
+    const suggestedLineIds = suggestBudgetLines(
+      row.pkg,
+      jobBudget.lines.map((l) => ({
+        id: l.id,
+        lineName: l.name,
+        costCodeName: l.costCodeName,
+        csiDivision: l.csiDivision,
+        removedAt: l.removed ? new Date() : null,
+      })),
+    );
     const detail: PackageDetail = {
       package: {
-        ...packageSummary({ ...row.pkg, bid_count: bidViews.length, low_bid: received.length ? Math.min(...received) : null }),
+        ...packageSummary({
+          ...row.pkg,
+          bid_count: bidViews.length,
+          low_bid: received.length ? Math.min(...received) : null,
+          budget_line_count: budgetLineIds.length,
+        }),
         jobId: row.job.id,
         jobName: row.job.name,
         jobCode: row.job.jobCode,
@@ -264,6 +312,9 @@ export function jobRoutes() {
       bids: bidViews,
       pending: docs.filter((d) => !d.bidId).map(documentView),
       vendors: tradeVendors,
+      jobBudget,
+      budgetLineIds,
+      suggestedLineIds,
     };
     return c.json(detail);
   });
@@ -340,5 +391,58 @@ function packageSummary(p: any): PackageSummary {
     status: p.status,
     bidCount: p.bid_count ?? 0,
     lowBid: num(p.low_bid),
+    budgetLineCount: p.budget_line_count ?? 0,
+  };
+}
+
+/** True while a budget refresh for this job is queued or running. */
+async function budgetSyncPending(db: Db, jobId: number): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT 1 FROM background_tasks
+     WHERE type = 'jobtread.syncBudget' AND status IN ('queued', 'running') AND (payload->>'jobId')::int = ${jobId}
+     LIMIT 1`);
+  return result.rows.length > 0;
+}
+
+/** A job's budget lines in JobTread's order, each with the packages it is linked to. */
+async function loadJobBudget(db: Db, jobId: number, syncedAt: Date | null): Promise<JobBudget> {
+  const rows = await db
+    .select({ line: budgetLines, packageId: packages.id, packageCode: packages.packageCode })
+    .from(budgetLines)
+    .leftJoin(packageBudgetLines, eq(packageBudgetLines.budgetLineId, budgetLines.id))
+    .leftJoin(packages, eq(packages.id, packageBudgetLines.packageId))
+    .where(eq(budgetLines.jobId, jobId))
+    .orderBy(asc(budgetLines.sortOrder), asc(budgetLines.id));
+
+  const byId = new Map<number, BudgetLineView>();
+  for (const { line, packageId, packageCode } of rows) {
+    const view =
+      byId.get(line.id) ??
+      ({
+        id: line.id,
+        name: line.lineName,
+        description: line.description,
+        group: line.costGroup,
+        costCode: line.costCode,
+        costCodeName: line.costCodeName,
+        costType: line.costType,
+        csiDivision: line.csiDivision,
+        cost: Number(line.budgetCost ?? 0),
+        price: Number(line.budgetPrice ?? 0),
+        removed: line.removedAt !== null,
+        packages: [],
+      } satisfies BudgetLineView);
+    if (packageId !== null && packageCode !== null) view.packages.push({ id: packageId, packageCode });
+    byId.set(line.id, view);
+  }
+  const lines = [...byId.values()];
+  const live = lines.filter((l) => !l.removed);
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return {
+    syncedAt: iso(syncedAt),
+    syncing: await budgetSyncPending(db, jobId),
+    lines,
+    totalCost: round(live.reduce((n, l) => n + l.cost, 0)),
+    totalPrice: round(live.reduce((n, l) => n + l.price, 0)),
   };
 }

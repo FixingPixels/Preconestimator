@@ -20,6 +20,7 @@ import {
   AlertDialogTrigger,
 } from "../components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { PackageBudgetCard } from "../components/Budget";
 
 const selectClass =
   "border-input h-9 w-full rounded-md border bg-input-background px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -54,7 +55,10 @@ function UploadCard({ pkg, onUploaded }: { pkg: PackageDetail; onUploaded: () =>
       form.append("file", file);
       if (vendorId) form.append("vendorId", vendorId);
       try {
-        const res = await api<{ duplicate: boolean }>(`/api/packages/${pkg.package.id}/documents`, { method: "POST", body: form });
+        const res = await api<{ duplicate: boolean }>(`/api/packages/${pkg.package.id}/documents`, {
+          method: "POST",
+          body: form,
+        });
         if (res.duplicate) out.push(`${file.name}: already uploaded to this package.`);
       } catch (err) {
         out.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
@@ -71,8 +75,8 @@ function UploadCard({ pkg, onUploaded }: { pkg: PackageDetail; onUploaded: () =>
       <CardHeader>
         <CardTitle className="text-base">Add a bid</CardTitle>
         <CardDescription>
-          Upload the vendor's PDF. Claude reads it in the background, usually in under a minute. The file is only kept until
-          it has been read.
+          Upload the vendor's PDF. Claude reads it in the background, usually in under a minute. The file is only kept
+          until it has been read.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
@@ -187,7 +191,9 @@ function PendingList({
             )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{d.fileName}</p>
-              <p className={`text-xs ${d.extractionStatus === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
+              <p
+                className={`text-xs ${d.extractionStatus === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+              >
                 {statusLabel(d)}
                 {d.error ? `: ${d.error}` : ""}
               </p>
@@ -221,7 +227,9 @@ function Comparison({ pkg }: { pkg: PackageDetail }) {
     {
       label: "Base bid",
       cell: (b) => (
-        <span className={`font-semibold tabular-nums ${b.bidAmount === low ? "text-green-700" : ""}`}>{formatMoney(b.bidAmount, true)}</span>
+        <span className={`font-semibold tabular-nums ${b.bidAmount === low ? "text-green-700" : ""}`}>
+          {formatMoney(b.bidAmount, true)}
+        </span>
       ),
     },
     {
@@ -247,11 +255,12 @@ function Comparison({ pkg }: { pkg: PackageDetail }) {
     { label: "Quote", cell: (b) => b.document?.quoteNumber ?? "—" },
     {
       label: "Dated",
-      cell: (b) => (b.document?.quoteDate ? formatDate(b.document.quoteDate) : <span className="text-destructive">No date</span>),
+      cell: (b) =>
+        b.document?.quoteDate ? formatDate(b.document.quoteDate) : <span className="text-destructive">No date</span>,
     },
     {
       label: "Valid until",
-      cell: (b) => (b.document?.validUntil ? formatDate(b.document.validUntil) : b.document?.validityTerms ?? "—"),
+      cell: (b) => (b.document?.validUntil ? formatDate(b.document.validUntil) : (b.document?.validityTerms ?? "—")),
     },
     { label: "Scope lines", cell: (b) => b.lines.filter((l) => l.kind === "base").length },
     {
@@ -372,7 +381,10 @@ function BidDetail({ bid, onDelete }: { bid: BidView; onDelete: (id: number) => 
                           ...(l.section && l.section !== arr[i - 1]?.section
                             ? [
                                 <TableRow key={`s${i}`} className="bg-muted/50 hover:bg-muted/50">
-                                  <TableCell colSpan={5} className="pl-6 text-xs font-medium text-muted-foreground whitespace-normal">
+                                  <TableCell
+                                    colSpan={5}
+                                    className="pl-6 text-xs font-medium text-muted-foreground whitespace-normal"
+                                  >
                                     {l.section}
                                   </TableCell>
                                 </TableRow>,
@@ -387,7 +399,9 @@ function BidDetail({ bid, onDelete }: { bid: BidView; onDelete: (id: number) => 
                             <TableCell className="text-right align-top tabular-nums whitespace-nowrap">
                               {l.quantity !== null ? `${l.quantity.toLocaleString()} ${l.unit ?? ""}` : "—"}
                             </TableCell>
-                            <TableCell className="pr-6 text-right align-top tabular-nums">{formatMoney(l.extendedPrice, true)}</TableCell>
+                            <TableCell className="pr-6 text-right align-top tabular-nums">
+                              {formatMoney(l.extendedPrice, true)}
+                            </TableCell>
                           </TableRow>,
                         ])}
                     </TableBody>
@@ -482,7 +496,10 @@ export function PackagePage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link to={`/jobs/${p.jobId}`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <Link
+          to={`/jobs/${p.jobId}`}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
           <ArrowLeft className="size-4" /> {p.jobName}
         </Link>
         <div className="mt-2 flex flex-wrap items-baseline gap-x-3">
@@ -490,12 +507,17 @@ export function PackagePage() {
           <span className="text-sm text-muted-foreground">{p.packageCode}</span>
         </div>
         <p className="text-sm text-muted-foreground">
-          Budget {formatMoney(p.budgetCost)} at cost
-          {p.dueDate ? ` · bids due ${formatDate(p.dueDate)}` : ""}
+          {[
+            p.budgetCost !== null ? `Budget ${formatMoney(p.budgetCost)} at cost` : "",
+            p.dueDate ? `Bids due ${formatDate(p.dueDate)}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
         {p.scopeSummary && <p className="mt-1 max-w-3xl text-sm">{p.scopeSummary}</p>}
       </div>
 
+      <PackageBudgetCard pkg={data} onSaved={reload} />
       <UploadCard pkg={data} onUploaded={reload} />
       <PendingList docs={data.pending} onRetry={retry} onDelete={deleteUpload} />
 

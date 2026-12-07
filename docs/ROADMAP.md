@@ -35,8 +35,19 @@ Done (pilot: 46 Second Lane insulation):
   lump sum, no quantities, totals that don't add up, license) and drops the
   file once read. Side-by-side comparison against budget, COI status.
 
+- Job budgets from JobTread (pilot: 40 Oak St): each job's own budget lines
+  (not bid requests or purchase orders) with group, cost code, cost type,
+  cost and price; refreshed on demand and every 3 hours for jobs with
+  packages. Lines gone from JobTread are kept as removed. Packages link to
+  budget lines (suggested by cost code / name, then CSI division; people
+  confirm) and their budget is the lines' total cost; bids compare against
+  cost, not price.
+
 Still to do:
 
+- Committed cost per line from approved purchase orders; write the awarded
+  vendor and committed cost back to JobTread on an approved award.
+- Shadow budget: draw-line headroom for jobs that have one.
 - Link each job to its Drive folder, Bid Tracker and shadow budget.
 - Sync Packages and Bids tabs with the Bid Tracker.
 

@@ -14,7 +14,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function sendJson<T>(path: string, method: "POST" | "PATCH", body: unknown): Promise<T> {
+export function sendJson<T>(path: string, method: "POST" | "PATCH" | "PUT", body: unknown): Promise<T> {
   return api<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
