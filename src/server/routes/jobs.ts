@@ -70,7 +70,7 @@ export function jobRoutes() {
   r.get("/jobs", async (c) => {
     const result = await c.var.db.execute(sql`
       SELECT j.id, j.name, j.number, j.address, j.city, j.job_code, j.status, j.last_synced_at,
-             count(DISTINCT p.id)::int AS packages,
+             count(DISTINCT p.id) FILTER (WHERE p.status <> 'cancelled')::int AS packages,
              count(b.id) FILTER (WHERE b.status IN ('sent', 'followed_up'))::int AS bids_out,
              count(b.id) FILTER (WHERE b.status = 'received')::int AS bids_received,
              min(p.due_date) FILTER (WHERE p.status = 'out_to_bid' AND p.due_date >= current_date) AS next_due
@@ -78,7 +78,7 @@ export function jobRoutes() {
         LEFT JOIN packages p ON p.job_id = j.id
         LEFT JOIN bids b ON b.package_id = p.id
        GROUP BY j.id
-       ORDER BY j.status, count(DISTINCT p.id) DESC, NULLIF(regexp_replace(j.number, '\\D', '', 'g'), '')::int DESC NULLS LAST, j.name`);
+       ORDER BY j.status, count(DISTINCT p.id) FILTER (WHERE p.status <> 'cancelled') DESC, NULLIF(regexp_replace(j.number, '\\D', '', 'g'), '')::int DESC NULLS LAST, j.name`);
     const out: JobSummary[] = result.rows.map((row: any) => ({
       id: row.id,
       name: row.name,
@@ -312,8 +312,8 @@ export function jobRoutes() {
         csiDivision: l.csiDivision,
         removedAt: l.removed ? new Date() : null,
       })),
-      // A division-only suggestion skips lines other packages already count.
-      new Set(jobBudget.lines.filter((l) => l.packages.some((p) => p.id !== id)).map((l) => l.id)),
+      // A division-only suggestion skips lines other (live) packages already count.
+      new Set(jobBudget.lines.filter((l) => l.packages.some((p) => p.id !== id && !p.cancelled)).map((l) => l.id)),
     );
     const detail: PackageDetail = {
       package: {
@@ -430,7 +430,12 @@ const budgetSyncPending = (db: Db, jobId: number) => taskPending(db, "jobtread.s
 /** A job's budget lines in JobTread's order, each with the packages it is linked to. */
 async function loadJobBudget(db: Db, jobId: number, syncedAt: Date | null): Promise<JobBudget> {
   const rows = await db
-    .select({ line: budgetLines, packageId: packages.id, packageCode: packages.packageCode })
+    .select({
+      line: budgetLines,
+      packageId: packages.id,
+      packageCode: packages.packageCode,
+      packageStatus: packages.status,
+    })
     .from(budgetLines)
     .leftJoin(packageBudgetLines, eq(packageBudgetLines.budgetLineId, budgetLines.id))
     .leftJoin(packages, eq(packages.id, packageBudgetLines.packageId))
@@ -438,7 +443,7 @@ async function loadJobBudget(db: Db, jobId: number, syncedAt: Date | null): Prom
     .orderBy(asc(budgetLines.sortOrder), asc(budgetLines.id));
 
   const byId = new Map<number, BudgetLineView>();
-  for (const { line, packageId, packageCode } of rows) {
+  for (const { line, packageId, packageCode, packageStatus } of rows) {
     const view =
       byId.get(line.id) ??
       ({
@@ -455,7 +460,7 @@ async function loadJobBudget(db: Db, jobId: number, syncedAt: Date | null): Prom
         removed: line.removedAt !== null,
         packages: [],
       } satisfies BudgetLineView);
-    if (packageId !== null && packageCode !== null) view.packages.push({ id: packageId, packageCode });
+    if (packageId !== null && packageCode !== null) view.packages.push({ id: packageId, packageCode, cancelled: packageStatus === "cancelled" });
     byId.set(line.id, view);
   }
   const lines = [...byId.values()];

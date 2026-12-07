@@ -116,7 +116,11 @@ export function JobBudgetCard({ jobId, budget, onChange }: { jobId: number; budg
                         <TableCell className="pr-6">
                           {l.packages.map((p) => (
                             <Link key={p.id} to={`/packages/${p.id}`}>
-                              <Badge variant="secondary" className="mr-1">
+                              <Badge
+                                variant={p.cancelled ? "outline" : "secondary"}
+                                className={`mr-1 ${p.cancelled ? "text-muted-foreground line-through" : ""}`}
+                                title={p.cancelled ? "Cancelled package: this line doesn't count toward it" : undefined}
+                              >
                                 {p.packageCode}
                               </Badge>
                             </Link>
@@ -185,7 +189,7 @@ function ChooseLines({ pkg, onSaved, label }: { pkg: PackageDetail; onSaved: () 
               <p className="mb-1 text-xs font-medium text-muted-foreground">{group}</p>
               <div className="divide-y rounded-md border">
                 {rows.map((l) => {
-                  const elsewhere = l.packages.filter((p) => p.id !== pkg.package.id);
+                  const elsewhere = l.packages.filter((p) => p.id !== pkg.package.id && !p.cancelled);
                   return (
                     <label key={l.id} className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-muted/50">
                       <Checkbox
@@ -415,6 +419,9 @@ export function AppliedBudgetsSummary({ report, onDismiss }: { report: ApplySugg
       )}
       {report.noSuggestion.length > 0 && (
         <p className="mt-2 text-muted-foreground">No matching JobTread line: {report.noSuggestion.join(", ")}.</p>
+      )}
+      {(report.cancelled?.length ?? 0) > 0 && (
+        <p className="mt-1 text-muted-foreground">Cancelled, skipped: {report.cancelled!.join(", ")}.</p>
       )}
       {report.kept.length > 0 && (
         <p className="mt-1 text-muted-foreground">Already linked, left as they were: {report.kept.join(", ")}.</p>

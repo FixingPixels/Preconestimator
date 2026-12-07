@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import type { Config } from "../config";
 import type { ApplySuggestedReport } from "@shared/api";
 import type { Db } from "../db/client";
@@ -242,9 +242,11 @@ export type { ApplySuggestedReport };
  * Link suggested budget lines to every package of a job that has none linked
  * yet. Name-based suggestions go first; division fallbacks then skip lines
  * already linked to another package. Packages someone linked by hand are kept.
+ * Cancelled packages are skipped, and lines linked to them don't count as taken.
  */
 export async function applySuggestedBudgets(db: Db, jobId: number): Promise<ApplySuggestedReport> {
-  const pkgs = await db.select().from(packages).where(eq(packages.jobId, jobId));
+  const all = await db.select().from(packages).where(eq(packages.jobId, jobId));
+  const pkgs = all.filter((p) => p.status !== "cancelled");
   const lines = await db.select().from(budgetLines).where(eq(budgetLines.jobId, jobId));
   const links = pkgs.length
     ? await db
@@ -266,6 +268,10 @@ export async function applySuggestedBudgets(db: Db, jobId: number): Promise<Appl
     kept: [],
     noSuggestion: [],
     shared: [],
+    cancelled: all
+      .filter((p) => p.status === "cancelled")
+      .map((p) => p.packageCode)
+      .sort(),
   };
 
   const targets = pkgs.filter((p) => {
@@ -300,7 +306,7 @@ export async function applySuggestedBudgets(db: Db, jobId: number): Promise<Appl
         .from(packageBudgetLines)
         .innerJoin(budgetLines, eq(budgetLines.id, packageBudgetLines.budgetLineId))
         .innerJoin(packages, eq(packages.id, packageBudgetLines.packageId))
-        .where(eq(packages.jobId, jobId))
+        .where(and(eq(packages.jobId, jobId), ne(packages.status, "cancelled")))
     : [];
   const pkgsByLine = new Map<string, string[]>();
   for (const r of after) pkgsByLine.set(r.line, [...(pkgsByLine.get(r.line) ?? []), r.pkg]);

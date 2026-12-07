@@ -505,6 +505,11 @@ export function PackagePage() {
         <div className="mt-2 flex flex-wrap items-baseline gap-x-3">
           <h1 className="text-xl font-semibold">{p.trade}</h1>
           <span className="text-sm text-muted-foreground">{p.packageCode}</span>
+          {p.status === "cancelled" && (
+            <span className="rounded border border-destructive/40 px-1.5 text-xs text-destructive">
+              Cancelled in Airtable
+            </span>
+          )}
         </div>
         <p className="text-sm text-muted-foreground">
           {[
