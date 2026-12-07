@@ -4,6 +4,7 @@ import { log, errorMessage } from "../log";
 import type { TaskRegistry } from "./registry";
 import type { Schedule } from "./schedules";
 import { runTick } from "./runner";
+import { setTaskLoopWaker } from "./wake";
 
 export interface TaskLoopOptions {
   db: Db;
@@ -17,6 +18,8 @@ export interface TaskLoopOptions {
 }
 
 export interface TaskLoop {
+  /** Start a tick now if idle (enqueue() calls this for work that is due). */
+  wake(): void;
   /** Stop scheduling ticks; waits up to `graceMs` for a running tick to finish. */
   stop(graceMs?: number): Promise<void>;
 }
@@ -64,9 +67,19 @@ export function startTaskLoop(opts: TaskLoopOptions): TaskLoop {
 
   schedule(opts.initialDelayMs ?? 5_000);
 
+  /** Run a tick now if the loop is idle; if one is running, it picks the new work up itself. */
+  function wake() {
+    if (stopped || running) return;
+    clearTimeout(timer);
+    schedule(0);
+  }
+  setTaskLoopWaker(wake);
+
   return {
+    wake,
     async stop(graceMs = 5_000) {
       stopped = true;
+      setTaskLoopWaker(null);
       clearTimeout(timer);
       if (running) {
         // A task cut off here is retried by a later tick once its lease expires.

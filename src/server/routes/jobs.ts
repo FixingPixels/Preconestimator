@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { AppEnv } from "../app";
-import { bidDocuments, bidLineItems, bids, budgetLines, jobs, packageBudgetLines, packages, vendors } from "../db/schema";
+import { bidDocuments, bidLineItems, bids, budgetLines, jobs, packageBudgetLines, packages, syncState, vendors } from "../db/schema";
 import type { Db } from "../db/client";
 import { setPackageBudgetLines, suggestBudgetLines } from "../integrations/jobtread-budget";
 import { queueAirtableSync } from "../integrations/airtable-sync";
@@ -11,6 +11,7 @@ import { enqueue } from "../tasks/queue";
 import { acceptUpload, deleteBid, deleteUpload, DeleteError, MAX_UPLOAD_BYTES, UploadError } from "../bids/intake";
 import type { BidExtraction } from "../bids/extraction";
 import type {
+  ApplySuggestedReport,
   BidView,
   BudgetLineView,
   JobBudget,
@@ -137,6 +138,20 @@ export function jobRoutes() {
     if (!job.jobtreadJobId) return c.json({ error: "This job isn't linked to JobTread" }, 400);
     if (await budgetSyncPending(c.var.db, id)) return c.json({ queued: false, alreadyPending: true });
     const taskId = await enqueue(c.var.db, "jobtread.syncBudget", { jobId: id }, { priority: 10 });
+    return c.json({ queued: true, taskId });
+  });
+
+  /**
+   * Refresh the job's budget from JobTread, then link suggested lines to every
+   * package that has none (packages already linked are kept).
+   */
+  r.post("/jobs/:id/budget/apply-suggested", async (c) => {
+    const id = Number(c.req.param("id"));
+    const [job] = await c.var.db.select().from(jobs).where(eq(jobs.id, id));
+    if (!job) return c.json({ error: "Job not found" }, 404);
+    if (!job.jobtreadJobId) return c.json({ error: "This job isn't linked to JobTread" }, 400);
+    if (await taskPending(c.var.db, "budget.applySuggested", id)) return c.json({ queued: false, alreadyPending: true });
+    const taskId = await enqueue(c.var.db, "budget.applySuggested", { jobId: id }, { priority: 10 });
     return c.json({ queued: true, taskId });
   });
 
@@ -297,6 +312,8 @@ export function jobRoutes() {
         csiDivision: l.csiDivision,
         removedAt: l.removed ? new Date() : null,
       })),
+      // A division-only suggestion skips lines other packages already count.
+      new Set(jobBudget.lines.filter((l) => l.packages.some((p) => p.id !== id)).map((l) => l.id)),
     );
     const detail: PackageDetail = {
       package: {
@@ -399,14 +416,16 @@ function packageSummary(p: any): PackageSummary {
   };
 }
 
-/** True while a budget refresh for this job is queued or running. */
-async function budgetSyncPending(db: Db, jobId: number): Promise<boolean> {
+/** True while a task of this type for this job is queued or running. */
+async function taskPending(db: Db, type: string, jobId: number): Promise<boolean> {
   const result = await db.execute(sql`
     SELECT 1 FROM background_tasks
-     WHERE type = 'jobtread.syncBudget' AND status IN ('queued', 'running') AND (payload->>'jobId')::int = ${jobId}
+     WHERE type = ${type} AND status IN ('queued', 'running') AND (payload->>'jobId')::int = ${jobId}
      LIMIT 1`);
   return result.rows.length > 0;
 }
+
+const budgetSyncPending = (db: Db, jobId: number) => taskPending(db, "jobtread.syncBudget", jobId);
 
 /** A job's budget lines in JobTread's order, each with the packages it is linked to. */
 async function loadJobBudget(db: Db, jobId: number, syncedAt: Date | null): Promise<JobBudget> {
@@ -445,6 +464,14 @@ async function loadJobBudget(db: Db, jobId: number, syncedAt: Date | null): Prom
   return {
     syncedAt: iso(syncedAt),
     syncing: await budgetSyncPending(db, jobId),
+    applying: await taskPending(db, "budget.applySuggested", jobId),
+    lastApply:
+      ((
+        await db
+          .select()
+          .from(syncState)
+          .where(eq(syncState.key, `budget.applied:${jobId}`))
+      )[0]?.value as ApplySuggestedReport | undefined) ?? null,
     lines,
     totalCost: round(live.reduce((n, l) => n + l.cost, 0)),
     totalPrice: round(live.reduce((n, l) => n + l.price, 0)),

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Loader2, RefreshCw } from "lucide-react";
-import type { BudgetLineView, JobBudget, PackageDetail } from "@shared/api";
+import { Loader2, RefreshCw, Wand2 } from "lucide-react";
+import type { ApplySuggestedReport, BudgetLineView, JobBudget, PackageDetail } from "@shared/api";
 import { api, formatDateTime, formatMoney, sendJson } from "../lib/api";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -315,5 +315,110 @@ export function PackageBudgetCard({ pkg, onSaved }: { pkg: PackageDetail; onSave
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Job page: refresh the budget from JobTread and link suggested lines to every
+ * package that has none, after a confirmation that says what will happen.
+ */
+export function ApplySuggestedBudgets({
+  jobId,
+  budget,
+  onStarted,
+}: {
+  jobId: number;
+  budget: JobBudget;
+  onStarted: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start() {
+    setError(null);
+    try {
+      await api(`/api/jobs/${jobId}/budget/apply-suggested`, { method: "POST" });
+      setOpen(false);
+      onStarted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" disabled={budget.applying}>
+          {budget.applying ? <Loader2 className="animate-spin" /> : <Wand2 />}
+          {budget.applying ? "Applying budgets…" : "Apply suggested budgets from JobTread"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Apply suggested budgets from JobTread?</DialogTitle>
+          <DialogDescription>
+            This refreshes the job's budget from JobTread, then links the suggested budget lines to every package that
+            has none linked yet. Each of those packages' budgets becomes the total cost of its lines. Packages you have
+            already linked are left as they are, and you can change any package afterwards with Change lines.
+          </DialogDescription>
+        </DialogHeader>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <DialogFooter>
+          <Button onClick={start}>Apply</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What the last "Apply suggested budgets" did, so wrong matches are easy to spot. */
+export function AppliedBudgetsSummary({ report, onDismiss }: { report: ApplySuggestedReport; onDismiss: () => void }) {
+  return (
+    <div className="rounded-md border bg-muted/30 p-3 text-sm">
+      <div className="flex items-start justify-between gap-2">
+        <p className="font-medium">
+          {report.applied.length
+            ? `Suggested budgets applied ${formatDateTime(report.at)}: ${report.applied.length} ${report.applied.length === 1 ? "package" : "packages"}`
+            : `Suggested budgets checked ${formatDateTime(report.at)}: nothing new to apply`}
+        </p>
+        <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={onDismiss}>
+          Hide
+        </button>
+      </div>
+      {report.applied.length > 0 && (
+        <ul className="mt-2 space-y-0.5">
+          {report.applied.map((a) => (
+            <li key={a.packageCode} className="flex flex-wrap justify-between gap-x-3">
+              <span>
+                <span className="font-medium">{a.packageCode}</span>{" "}
+                <span className="text-muted-foreground">
+                  ← {a.lines.join(", ")}
+                  {a.basis === "division" ? " (by CSI division)" : ""}
+                </span>
+              </span>
+              <span className="tabular-nums">{formatMoney(a.total)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {report.shared.length > 0 && (
+        <div className="mt-2 text-amber-800 dark:text-amber-300">
+          <p className="font-medium">Counted in more than one package (check these):</p>
+          <ul className="list-disc pl-5">
+            {report.shared.map((s) => (
+              <li key={s.line}>
+                {s.line}: {s.packages.join(", ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {report.noSuggestion.length > 0 && (
+        <p className="mt-2 text-muted-foreground">No matching JobTread line: {report.noSuggestion.join(", ")}.</p>
+      )}
+      {report.kept.length > 0 && (
+        <p className="mt-1 text-muted-foreground">Already linked, left as they were: {report.kept.join(", ")}.</p>
+      )}
+    </div>
   );
 }

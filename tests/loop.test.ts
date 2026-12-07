@@ -40,6 +40,19 @@ describe.skipIf(!TEST_DATABASE_URL)("in-process task loop", () => {
     }
   });
 
+  it("starts work queued for now right away instead of waiting for the next tick", async () => {
+    const registry = new TaskRegistry().register({ type: "echo", description: "", run: async () => ({ ok: true }) });
+    // Without a wake-up this loop wouldn't tick for a minute.
+    const loop = startTaskLoop({ db, config: testConfig(), registry, schedules: [], intervalMs: 60_000, initialDelayMs: 60_000 });
+    try {
+      const id = (await enqueue(db, "echo", {}))!;
+      const done = async () => (await db.select().from(backgroundTasks).where(eq(backgroundTasks.id, id)))[0].status === "done";
+      expect(await waitFor(done, 3_000)).toBe(true);
+    } finally {
+      await loop.stop();
+    }
+  });
+
   it("stops ticking after stop()", async () => {
     const registry = new TaskRegistry();
     const loop = startTaskLoop({ db, config: testConfig(), registry, schedules: [], intervalMs: 50, initialDelayMs: 0 });

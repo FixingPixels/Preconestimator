@@ -193,7 +193,21 @@ export interface JobBudget {
   syncedAt: string | null;
   /** A refresh from JobTread is queued or running. */
   syncing: boolean;
+  /** "Apply suggested budgets" is queued or running. */
+  applying: boolean;
+  /** What the last "Apply suggested budgets" did. */
+  lastApply: ApplySuggestedReport | null;
   lines: BudgetLineView[];
   totalCost: number;
   totalPrice: number;
+}
+
+export interface ApplySuggestedReport {
+  at: string;
+  applied: Array<{ packageCode: string; lines: string[]; total: number; basis: "name" | "division" }>;
+  /** Packages that already had lines linked: left as they were. */
+  kept: string[];
+  noSuggestion: string[];
+  /** Budget lines now counted in more than one package. */
+  shared: Array<{ line: string; packages: string[] }>;
 }
