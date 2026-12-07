@@ -47,6 +47,12 @@ const schema = z.object({
   JOBTREAD_GRANT_KEY: optional,
   JOBTREAD_ORG_ID: z.string().default("22PfTbVLVETa"),
 
+  // Airtable: the Bid Request Tracker base, the bid record people look at.
+  // Personal access token with data.records:read, data.records:write and
+  // schema.bases:read, limited to that one base.
+  AIRTABLE_TOKEN: optional,
+  AIRTABLE_BASE_ID: optional,
+
   // Claude
   ANTHROPIC_API_KEY: optional,
   CLAUDE_MODEL: z.string().default("claude-opus-5-5"),
@@ -92,5 +98,6 @@ export function integrationStatus(c: Config = config()) {
     googleWorkspace: Boolean(c.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 && c.GOOGLE_IMPERSONATE_USER),
     jobtread: Boolean(c.JOBTREAD_GRANT_KEY),
     claude: Boolean(c.ANTHROPIC_API_KEY),
+    airtable: Boolean(c.AIRTABLE_TOKEN && c.AIRTABLE_BASE_ID),
   };
 }

@@ -6,6 +6,7 @@ import type { AppEnv } from "../app";
 import { bidDocuments, bidLineItems, bids, budgetLines, jobs, packageBudgetLines, packages, vendors } from "../db/schema";
 import type { Db } from "../db/client";
 import { setPackageBudgetLines, suggestBudgetLines } from "../integrations/jobtread-budget";
+import { queueAirtableSync } from "../integrations/airtable-sync";
 import { enqueue } from "../tasks/queue";
 import { acceptUpload, deleteBid, deleteUpload, DeleteError, MAX_UPLOAD_BYTES, UploadError } from "../bids/intake";
 import type { BidExtraction } from "../bids/extraction";
@@ -347,7 +348,10 @@ export function jobRoutes() {
   /** Remove a bid (and its files and lines) from the app. Drive and JobTread are not touched. */
   r.delete("/bids/:id", async (c) => {
     try {
-      return c.json(await deleteBid(c.var.db, Number(c.req.param("id")), c.var.user!.id));
+      const result = await deleteBid(c.var.db, Number(c.req.param("id")), c.var.user!.id);
+      // Airtable keeps its row (records are never deleted there); the sync notes nothing to push.
+      await queueAirtableSync(c.var.db, c.var.config, `bid ${result.bidCode} deleted`);
+      return c.json(result);
     } catch (err) {
       if (err instanceof DeleteError) return c.json({ error: err.message }, 409);
       throw err;

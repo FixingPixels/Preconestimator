@@ -17,6 +17,10 @@ Bid leveling app for Larkin Builders. Read README.md and docs/ROADMAP.md first.
   Never edit an applied migration.
 - Larkin's process rules carry over from its skills: never send email to
   vendors without explicit approval, never delete Drive files or JobTread
-  records, never write formula columns in the Bid Tracker or shadow budget.
+  records, never write formula columns in the shadow budget.
+- Airtable (Bid Request Tracker) has one writer per field: it owns jobs,
+  packages and invitations; the app owns bids from receipt onward. Never delete
+  Airtable records, never write computed fields (enforced by WRITABLE_FIELDS in
+  `src/server/integrations/airtable.ts`), never move a status backwards.
 - Before committing: `npm run typecheck` and
   `TEST_DATABASE_URL=... npm test`.

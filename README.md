@@ -2,7 +2,7 @@
 
 Bid leveling for Larkin Builders, hosted at `bids.larkinbuilders.com` on
 Cloudways Velocity. It automates the bidding process Larkin already runs in
-Google Drive, Gmail, the Bid Tracker sheet and JobTread: bid intake, filing,
+Google Drive, Gmail, the Airtable Bid Request Tracker and JobTread: bid intake, filing,
 extraction, scope leveling, budget comparison and award.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the phases and
@@ -13,7 +13,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the phases and
 ```
 React app ──► Hono API ──► Postgres ◄── task loop (every minute, in the same process)
                  │                              │
-                 └─────── JobTread · Gmail · Drive · Sheets · Claude
+                 └─────── JobTread · Airtable · Gmail · Drive · Claude
 ```
 
 - **Web**: React + Tailwind (`src/client`), served by the API in production.

@@ -1,9 +1,9 @@
 # Roadmap
 
 Goal: automate as much of Larkin's bid leveling as possible without changing
-the process Patrick already works in. The Bid Tracker sheet and the Drive
-folders stay the record people look at; the app does the work behind them and
-keeps the detail a sheet handles badly (bid lines, scope matrix, plugs,
+the process Patrick already works in. The Airtable Bid Request Tracker and the
+Drive folders stay the record people look at; the app does the work behind
+them and keeps the detail Airtable handles badly (bid lines, scope matrix, plugs,
 pricing history).
 
 The process it automates is the one in the Larkin skills: shadow budget →
@@ -48,8 +48,18 @@ Still to do:
 - Committed cost per line from approved purchase orders; write the awarded
   vendor and committed cost back to JobTread on an approved award.
 - Shadow budget: draw-line headroom for jobs that have one.
-- Link each job to its Drive folder, Bid Tracker and shadow budget.
-- Sync Packages and Bids tabs with the Bid Tracker.
+- Link each job to its Drive folder and shadow budget.
+
+Airtable (replaces the planned Bid Tracker sheet sync):
+
+- `airtable.sync` every 15 minutes and shortly after a bid is read. Pulls
+  jobs (by Job Code), packages and invitations from the Bid Request Tracker;
+  pushes what the app owns from receipt onward (Received Date, Bid Amount,
+  quote number/date/validity, inclusions/exclusions, Status once Received).
+  One writer per field; never deletes Airtable records, never writes computed
+  fields, never moves a status backwards.
+- Later: push `leveled_amount` once Phase 3 leveling fills it (needs a new
+  Airtable field).
 
 ## Phase 2: Inbox automation (the missing `bid-inbox-check`)
 
@@ -57,9 +67,9 @@ Still to do:
 - Match `[Bid ID]` in subjects, including Patrick's forwards; recognise
   unsolicited bids by sender against JobTread vendors.
 - Download attachments, file them to `Bid Responses/{Trade}/{Vendor}_{YYYYMMDD}.pdf`,
-  update the tracker row (Received, Bid File Link). Notice sent invitations
-  and fill Sent Date.
-- Daily: draft follow-ups (tracker interval and max), flag expiring COIs,
+  and let the Airtable sync mark the Bids row Received. Sent Date and
+  invitations stay with `bid-send` in Airtable.
+- Daily: draft follow-ups (Airtable's Next Follow-up), flag expiring COIs,
   warn about packages due within two days. Drafts only; nothing is sent
   without approval.
 

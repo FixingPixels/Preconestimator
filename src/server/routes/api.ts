@@ -9,6 +9,8 @@ import { buildRegistry } from "../tasks";
 import { testJobTread } from "../integrations/jobtread";
 import { testGoogleWorkspace } from "../integrations/google";
 import { testClaude } from "../integrations/claude";
+import { testAirtable } from "../integrations/airtable";
+import { lastAirtableReport } from "../integrations/airtable-sync";
 import { errorMessage } from "../log";
 import type { Me, SystemStatus, TestResult } from "@shared/api";
 import { jobRoutes } from "./jobs";
@@ -79,8 +81,17 @@ export function apiRoutes() {
         type: s.type,
         when: "everyMinutes" in s ? `every ${s.everyMinutes} min` : `daily at ${s.dailyAt}`,
       })),
+      airtable: { lastRun: await lastAirtableReport(db) },
     };
     return c.json(status);
+  });
+
+  /** Run the Airtable sync now instead of waiting for the next 15-minute run. */
+  r.post("/system/airtable/sync", async (c) => {
+    const cfg = c.var.config;
+    if (!cfg.AIRTABLE_TOKEN || !cfg.AIRTABLE_BASE_ID) return c.json({ error: "Airtable is not configured" }, 400);
+    const id = await enqueue(c.var.db, "airtable.sync", { requestedBy: c.var.user!.email }, { priority: 10 });
+    return c.json({ id });
   });
 
   /** Queue a no-op task; if it shows as done within a minute or two, cron is working. */
@@ -98,6 +109,7 @@ export function apiRoutes() {
     jobtread: testJobTread,
     googleWorkspace: testGoogleWorkspace,
     claude: testClaude,
+    airtable: testAirtable,
   } as const;
 
   r.post("/integrations/:name/test", async (c) => {

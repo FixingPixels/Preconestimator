@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { bidDocuments } from "../../db/schema";
 import type { Config } from "../../config";
 import { applyExtraction, extractionContext } from "../../bids/intake";
+import { queueAirtableSync } from "../../integrations/airtable-sync";
 import { claudeExtractor, type Extractor } from "../../integrations/claude-extract";
 import type { TaskDefinition } from "../registry";
 
@@ -29,7 +30,10 @@ export function bidExtractTask(makeExtractor: (c: Config) => Extractor = claudeE
           { pdf: doc.fileData, fileName: doc.fileName, context: await extractionContext(db, doc.packageId) },
           signal,
         );
-        return await applyExtraction(db, documentId, extraction);
+        const result = await applyExtraction(db, documentId, extraction);
+        // Airtable's Bid Request Tracker picks the bid up shortly after.
+        await queueAirtableSync(db, config, `bid ${result.bidId} read`);
+        return result;
       } catch (err) {
         // Shown on the package page; the queue decides whether to retry.
         await db

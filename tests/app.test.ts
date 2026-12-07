@@ -40,7 +40,7 @@ describe.skipIf(!TEST_DATABASE_URL)("HTTP app", () => {
 
     const system = (await (await app.request("/api/system", { headers: { cookie } })).json()) as any;
     expect(system.tasks.counts.queued).toBe(1);
-    expect(system.integrations).toEqual({ googleSignIn: false, googleWorkspace: false, jobtread: false, claude: false });
+    expect(system.integrations).toEqual({ googleSignIn: false, googleWorkspace: false, jobtread: false, claude: false, airtable: false });
 
     expect((await app.request("/api/jobs", { headers: { cookie } })).status).toBe(200);
 
